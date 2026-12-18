@@ -7,7 +7,6 @@
 
 namespace Garden\Schema\Tests;
 use Garden\Schema\Schema;
-use PHPUnit\Framework\Error\Notice;
 
 /**
  * Tests for schemas where the type property is multiple types.

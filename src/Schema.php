@@ -2299,7 +2299,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     private function withSparseInternal($schema, \SplObjectStorage $schemas) {
         if ($schema instanceof Schema) {
-            if ($schemas->contains($schema)) {
+            if ($schemas->offsetExists($schema)) {
                 return $schemas[$schema];
             } else {
                 $schemas[$schema] = $sparseSchema = new Schema();

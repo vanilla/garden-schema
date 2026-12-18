@@ -193,9 +193,6 @@
     <ClassMustBeFinal>
       <code><![CDATA[Schema]]></code>
     </ClassMustBeFinal>
-    <DeprecatedMethod>
-      <code><![CDATA[contains]]></code>
-    </DeprecatedMethod>
     <DeprecatedProperty>
       <code><![CDATA[$this->validationClass]]></code>
       <code><![CDATA[$this->validationClass]]></code>
