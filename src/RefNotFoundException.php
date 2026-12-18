@@ -12,7 +12,7 @@ use Throwable;
 /**
  * An exception that represents a reference not being found.
  */
-class RefNotFoundException extends \Exception {
+final class RefNotFoundException extends \Exception {
     /**
      * RefNotFoundException constructor.
      *

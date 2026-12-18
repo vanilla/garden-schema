@@ -15,5 +15,5 @@ namespace Garden\Schema;
  * This is useful for computed properties, caches, or internal state.
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-class ExcludeFromSchema {
+final class ExcludeFromSchema {
 }

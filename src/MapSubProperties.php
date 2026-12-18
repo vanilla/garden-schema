@@ -55,7 +55,7 @@ use Garden\Utils\ArrayUtils;
  * Both source and target paths support dot notation for nested access.
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-class MapSubProperties {
+final class MapSubProperties {
     /**
      * @var string[] Flat keys to copy from root data into the target property.
      */
@@ -101,6 +101,8 @@ class MapSubProperties {
      *
      * @param array $sourceData The root data to extract values from.
      * @param array &$target The target array to populate.
+     * @psalm-suppress ReferenceConstraintViolation
+     * ArrayUtils::setByPath declares a wider by-ref output type; $target always stays a plain array here.
      * @return bool Whether any values were found and applied.
      */
     public function applyMappings(array $sourceData, array &$target): bool {
@@ -135,6 +137,8 @@ class MapSubProperties {
      *
      * @param array $nestedData The nested property data to extract values from.
      * @param array &$result The root result array to write values into.
+     * @psalm-suppress ReferenceConstraintViolation
+     * ArrayUtils::setByPath declares a wider by-ref output type; $result always stays a plain array here.
      */
     public function reverseMappings(array $nestedData, array &$result): void {
         $sentinel = new \stdClass();

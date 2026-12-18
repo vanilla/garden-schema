@@ -17,7 +17,7 @@ namespace Garden\Schema;
  * ```
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::IS_REPEATABLE)]
-class MaxLength extends PropertySchema {
+final class MaxLength extends PropertySchema {
     /**
      * @param int $maxLength The maximum length of the string.
      */

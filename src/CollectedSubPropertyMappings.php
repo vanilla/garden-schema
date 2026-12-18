@@ -24,7 +24,7 @@ use ReflectionProperty;
  * }
  * ```
  */
-class CollectedSubPropertyMappings {
+final class CollectedSubPropertyMappings {
     /**
      * @param array<string, MapSubProperties> $mappings Map of target property name to its MapSubProperties attribute.
      */
@@ -43,7 +43,6 @@ class CollectedSubPropertyMappings {
         foreach ($properties as $property) {
             $attributes = $property->getAttributes(MapSubProperties::class);
             if (!empty($attributes)) {
-                /** @var MapSubProperties $attr */
                 $attr = $attributes[0]->newInstance();
                 if (!empty($attr->getKeys()) || !empty($attr->getMapping())) {
                     $mappings[$property->getName()] = $attr;

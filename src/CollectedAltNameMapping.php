@@ -24,7 +24,7 @@ use ReflectionProperty;
  * }
  * ```
  */
-class CollectedAltNameMapping {
+final class CollectedAltNameMapping {
     /**
      * @param array<string, PropertyAltNames> $mappings Map of canonical property name to its PropertyAltNames attribute.
      */
@@ -43,7 +43,6 @@ class CollectedAltNameMapping {
         foreach ($properties as $property) {
             $attributes = $property->getAttributes(PropertyAltNames::class);
             if (!empty($attributes)) {
-                /** @var PropertyAltNames $attr */
                 $attr = $attributes[0]->newInstance();
                 if (!empty($attr->getAltNames())) {
                     $mappings[$property->getName()] = $attr;

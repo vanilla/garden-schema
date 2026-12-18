@@ -45,7 +45,7 @@ namespace Garden\Schema;
  * If both are present, IncludeOnlyInVariant takes precedence.
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-class IncludeOnlyInVariant {
+final class IncludeOnlyInVariant {
     /**
      * @var \BackedEnum[]
      */

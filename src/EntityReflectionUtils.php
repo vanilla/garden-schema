@@ -13,7 +13,7 @@ use ReflectionProperty;
 /**
  * Reflection utility helpers for entity processing.
  */
-class EntityReflectionUtils {
+final class EntityReflectionUtils {
 
     /**
      * Get reflection properties sorted by inheritance declaration order.
@@ -25,7 +25,7 @@ class EntityReflectionUtils {
      * inheritance chain that declares that property name.
      *
      * @param ReflectionClass $reflectedClass
-     * @param int|null $filters ReflectionProperty filter mask.
+     * @param 0|1|2|3|4|5|6|7|16|17|18|19|20|21|22|23|128|129|130|131|132|133|134|135|144|145|146|147|148|149|150|151|null $filters ReflectionProperty filter mask.
      * @return ReflectionProperty[]
      */
     public static function getSortedProperties(ReflectionClass $reflectedClass, ?int $filters): array {

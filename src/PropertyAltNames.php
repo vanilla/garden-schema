@@ -27,7 +27,7 @@ use Garden\Utils\ArrayUtils;
  * $data['attributes']['theProperty'].
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-class PropertyAltNames {
+final class PropertyAltNames {
     /**
      * @var string[]
      */

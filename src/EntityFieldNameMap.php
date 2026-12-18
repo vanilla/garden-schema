@@ -26,7 +26,7 @@ use ReflectionProperty;
  * $altArray = $map->reverseMapToAlt($canonicalArray);
  * ```
  */
-class EntityFieldNameMap {
+final class EntityFieldNameMap {
     /**
      * @param array<string, string> $canonicalToAlt Canonical name → primary alt name.
      *        Includes entries from PropertyAltNames (property name → alt name) and
@@ -74,7 +74,6 @@ class EntityFieldNameMap {
             // Collect PropertyAltNames mappings
             $altNameAttrs = $property->getAttributes(PropertyAltNames::class);
             if (!empty($altNameAttrs)) {
-                /** @var PropertyAltNames $attr */
                 $attr = $altNameAttrs[0]->newInstance();
                 $primaryAltName = $attr->getPrimaryAltName();
                 if ($primaryAltName !== null) {
@@ -87,7 +86,6 @@ class EntityFieldNameMap {
             // Collect MapSubProperties instances and derive field name mappings
             $mapSubAttrs = $property->getAttributes(MapSubProperties::class);
             if (!empty($mapSubAttrs)) {
-                /** @var MapSubProperties $attr */
                 $attr = $mapSubAttrs[0]->newInstance();
                 if (!empty($attr->getKeys()) || !empty($attr->getMapping())) {
                     $subPropertyMappings[$name] = $attr;
@@ -126,6 +124,7 @@ class EntityFieldNameMap {
      * PropertyAltNames primary alt names.
      *
      * @param array $result The canonical array to transform.
+     *
      * @return array The transformed array with alt names and reversed sub-property mappings.
      */
     public function reverseMapToAlt(array $result): array {
@@ -153,6 +152,10 @@ class EntityFieldNameMap {
 
         // Apply reverse PropertyAltNames mappings (rename properties to alt names)
         foreach ($this->canonicalToAlt as $propertyName => $primaryAltName) {
+            /**
+             * @psalm-suppress PossiblyInvalidArgument
+             * $result is a plain array here (native array parameter); widening comes from ArrayUtils::setByPath's by-ref docblock.
+             */
             if (!array_key_exists($propertyName, $result)) {
                 continue;
             }
@@ -171,6 +174,7 @@ class EntityFieldNameMap {
             }
         }
 
+        assert(is_array($result));
         return $result;
     }
 }

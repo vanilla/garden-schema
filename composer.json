@@ -11,6 +11,7 @@
 	],
 	"require": {
 		"php": "^8.3",
+		"ext-filter": "*",
 		"ramsey/uuid": "^4.9",
 		"vanilla/garden-utils": "^1.0"
 	},

@@ -46,7 +46,7 @@ namespace Garden\Schema;
  * - Exclude read-only computed fields from Mutable/Create schemas
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::IS_REPEATABLE)]
-class ExcludeFromVariant implements ExcludeFromVariantInterface {
+final class ExcludeFromVariant implements ExcludeFromVariantInterface {
     /**
      * @var \BackedEnum[]
      */
@@ -64,6 +64,7 @@ class ExcludeFromVariant implements ExcludeFromVariantInterface {
      *
      * @return \BackedEnum[]
      */
+    #[\Override]
     public function getVariants(): array {
         return $this->variants;
     }
@@ -74,6 +75,7 @@ class ExcludeFromVariant implements ExcludeFromVariantInterface {
      * @param \BackedEnum $variant The variant to check.
      * @return bool True if the property should be excluded from this variant.
      */
+    #[\Override]
     public function excludesVariant(\BackedEnum $variant): bool {
         foreach ($this->variants as $excluded) {
             if ($excluded::class === $variant::class && $excluded->value === $variant->value) {

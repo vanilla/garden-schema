@@ -29,7 +29,7 @@ namespace Garden\Schema;
  * ```
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-class SchemaOrder {
+final class SchemaOrder {
 
     /**
      * @param int $order The order value for this property.

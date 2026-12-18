@@ -12,22 +12,27 @@ use Ramsey\Uuid\UuidInterface;
 
 /**
  * A class for defining and validating data schemas.
+ *
+ * @psalm-suppress ClassMustBeFinal
+ * Intentionally not final: downstream subclasses Schema (e.g. garden-hydrate's HydrateableSchema, garden-git's GitSchema).
+ *
+ * @template-implements \ArrayAccess<array-key, mixed>
  */
 class Schema implements \JsonSerializable, \ArrayAccess {
     /**
      * Trigger a notice when extraneous properties are encountered during validation.
      */
-    const VALIDATE_EXTRA_PROPERTY_NOTICE = 0x1;
+    const int VALIDATE_EXTRA_PROPERTY_NOTICE = 0x1;
 
     /**
      * Throw a ValidationException when extraneous properties are encountered during validation.
      */
-    const VALIDATE_EXTRA_PROPERTY_EXCEPTION = 0x2;
+    const int VALIDATE_EXTRA_PROPERTY_EXCEPTION = 0x2;
 
     /**
      * Validate string lengths as unicode characters instead of bytes.
      */
-    const VALIDATE_STRING_LENGTH_AS_UNICODE = 0x4;
+    const int VALIDATE_STRING_LENGTH_AS_UNICODE = 0x4;
 
     /**
      * @var array All the known types.
@@ -49,7 +54,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     ];
 
     /**
-     * @var string The regular expression to strictly determine if a string is a date.
+     * @var non-empty-string The regular expression to strictly determine if a string is a date.
      */
     private static $DATE_REGEX = '`^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?`i';
 
@@ -58,6 +63,9 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     private static string $dateClass = \DateTimeImmutable::class;
 
+    /**
+     * @var array
+     */
     protected $schema = [];
 
     /**
@@ -76,7 +84,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     protected $validators = [];
 
     /**
-     * @var string|Validation The name of the class or an instance that will be cloned.
+     * @var string|Validation|null The name of the class or an instance that will be cloned.
      * @deprecated
      */
     protected $validationClass = Validation::class;
@@ -103,7 +111,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         $this->schema = $schema;
 
         $this->refLookup = $refLookup ?? function (/** @scrutinizer ignore-unused */
-            string $_) {
+            string $_): null {
             return null;
         };
 
@@ -119,6 +127,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @throws ParseException
      */
     public static function parse(array $arr, ...$args) {
+        /**
+         * @psalm-suppress UnsafeInstantiation
+         * Late static binding is by design: parse() constructs the called schema subclass.
+         */
         $schema = new static([], ...$args);
 
         // Patch: Allow parsing of keys like "field:?" => Schema::parse([...])
@@ -132,7 +144,11 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
         }
 
-        $schema->schema = $schema->parseInternal($arr);
+        $parsedSchema = $schema->parseInternal($arr);
+        if ($parsedSchema instanceof Schema) {
+            $parsedSchema = $parsedSchema->getSchemaArray();
+        }
+        $schema->schema = is_array($parsedSchema) ? $parsedSchema : ($parsedSchema instanceof \Traversable ? iterator_to_array($parsedSchema) : []);
         return $schema;
     }
 
@@ -140,10 +156,12 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * Parse a schema in short form into a full schema array.
      *
      * @param array $arr The array to parse into a schema.
-     * @return array The full schema array.
+     *
+     * @return \ArrayAccess|array The full schema array.
+     *
      * @throws ParseException Throws an exception when an item in the schema is invalid.
      */
-    protected function parseInternal(array $arr): array {
+    protected function parseInternal(array $arr): array|\ArrayAccess {
         if (empty($arr)) {
             // An empty schema validates to anything.
             return [];
@@ -155,6 +173,9 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             $value = reset($arr);
             $key = key($arr);
             if (is_int($key)) {
+                if (!is_string($value)) {
+                    throw new ParseException("Schema at position $key is not a valid parameter.", 500);
+                }
                 $key = $value;
                 $value = null;
             }
@@ -185,7 +206,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @throws ParseException Throws an exception if there was a problem parsing the schema node.
      */
     private function parseNode($node, $value = null) {
-        if (is_array($value)) {
+        if (is_array($value) && is_array($node)) {
 
             // The value describes a bit more about the schema.
             switch ($node['type']) {
@@ -316,7 +337,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * Parse a short parameter string into a full array parameter.
      *
      * @param string $key The short parameter string to parse.
-     * @param array $value An array of other information that might help resolve ambiguity.
+     * @param mixed $value Other information that might help resolve ambiguity (array, string, Schema, or null).
      * @return array Returns an array in the form `[string name, array param, bool required]`.
      * @throws ParseException Throws an exception if the short param is not in the correct format.
      */
@@ -522,7 +543,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      *
      * @param string $title The new title.
      */
-    public function setTitle(string $title) {
+    public function setTitle(string $title): void {
         $this->schema['title'] = $title;
     }
 
@@ -815,7 +836,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     public function requireOneOf(array $required, string $fieldname = '', int $count = 1) {
         $result = $this->addValidator(
             $fieldname,
-            function ($data, ValidationField $field) use ($required, $count) {
+            function (mixed $data, ValidationField $field) use ($required, $count) {
                 // This validator does not apply to sparse validation.
                 if ($field->isSparse()) {
                     return true;
@@ -886,7 +907,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * Validate data against the schema and return the result.
      *
      * @param mixed $data The data to validate.
-     * @param array $options Validation options. See `Schema::validate()`.
+     * @param array|bool $options Validation options. See `Schema::validate()`.
      * @return bool Returns true if the data is valid. False otherwise.
      * @throws RefNotFoundException Throws an exception when there is an unknown `$ref` in the schema.
      */
@@ -903,7 +924,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * Validate data against the schema.
      *
      * @param mixed $data The data to validate.
-     * @param array $options Validation options.
+     * @param array|bool $options Validation options.
      *
      * - **sparse**: Whether or not this is a sparse validation.
      * @return mixed Returns a cleaned version of the data.
@@ -965,7 +986,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 try {
                     $schema = call_user_func($lookup, $schemaPath);
                 } catch (\Exception $ex) {
-                    throw new RefNotFoundException($ex->getMessage(), $ex->getCode(), $ex);
+                    throw new RefNotFoundException($ex->getMessage(), (int)$ex->getCode(), $ex);
                 }
                 if ($schema === null) {
                     throw new RefNotFoundException("Schema reference could not be found. ($schemaPath)");
@@ -1031,6 +1052,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     public function setValidationFactory(callable $validationFactory) {
         $this->validationFactory = $validationFactory;
+        /**
+         * @psalm-suppress DeprecatedProperty
+         * Internal migration of the deprecated BC property; external use remains deprecated.
+         */
         $this->validationClass = null;
         return $this;
     }
@@ -1087,7 +1112,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         }
 
         // Validate a custom field validator.
-        if (Invalid::isValid($result)) {
+        if ($field !== null && Invalid::isValid($result)) {
             $this->callValidators($result, $field);
         }
 
@@ -1113,17 +1138,12 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
 
             if ($doFilter) {
-                switch ($field->val('style')) {
-                    case 'form':
-                        $value = explode(',', $value);
-                        break;
-                    case 'spaceDelimited':
-                        $value = explode(' ', $value);
-                        break;
-                    case 'pipeDelimited':
-                        $value = explode('|', $value);
-                        break;
-                }
+                $value = match ($field->val('style')) {
+                    'form' => explode(',', $value),
+                    'spaceDelimited' => explode(' ', $value),
+                    'pipeDelimited' => explode('|', $value),
+                    default => $value,
+                };
             }
         }
 
@@ -1315,7 +1335,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      *
      * @param mixed $value The value to validate.
      * @param ValidationField $field The validation results to add.
-     * @return int|Invalid Returns the cleaned value or **null** if validation fails.
+     * @return int|float|Invalid Returns the cleaned value or **null** if validation fails.
      */
     protected function validateInteger($value, ValidationField $field) {
         $enumClassName = $field->val('enumClassName');
@@ -1349,7 +1369,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     protected function validateTimestamp($value, ValidationField $field) {
         if (is_numeric($value) && $value > 0) {
             $result = (int)$value;
-        } elseif (is_string($value) && $ts = strtotime($value)) {
+        } elseif (is_string($value) && ($ts = strtotime($value)) !== false) {
             $result = $ts;
         } else {
             $field->addTypeError($value, 'timestamp');
@@ -1440,7 +1460,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         // Navigate to parent schema path
         $parentPath = $schemaPath;
         if (str_contains($parentPath, '/properties/')) {
-            $parentPath = substr($parentPath, 0, strrpos($parentPath, '/properties/'));
+            $propertiesPos = strrpos($parentPath, '/properties/');
+            if ($propertiesPos !== false) {
+                $parentPath = substr($parentPath, 0, $propertiesPos);
+            }
         }
 
         // Get the parent schema
@@ -1465,7 +1488,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      *
      * @param mixed $value The value to validate.
      * @param ValidationField $field The validation results to add.
-     * @return string|Invalid Returns the valid string or **null** if validation fails.
+     * @return string|false|\DateTimeInterface|Invalid Returns the valid string or **null** if validation fails.
      */
     protected function validateString($value, ValidationField $field) {
         $enumClassName = $field->val('enumClassName');
@@ -1535,7 +1558,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
         }
 
-        if ($pattern = $field->val('pattern')) {
+        if (($pattern = $field->val('pattern')) && is_string($pattern)) {
             $regex = '`'.str_replace('`', preg_quote('`', '`'), $pattern).'`';
 
             if (!preg_match($regex, $value)) {
@@ -1624,8 +1647,16 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             return $value;
         }
         if ($value instanceof \DateTimeInterface) {
+            /**
+             * @psalm-suppress UnsafeInstantiation
+             * $class is the configured date class, validated by setDateClass() to extend DateTimeImmutable.
+             */
             return new $class($value->format('Y-m-d H:i:s.u'), $value->getTimezone());
         }
+        /**
+         * @psalm-suppress UnsafeInstantiation
+         * $class is the configured date class, validated by setDateClass() to extend DateTimeImmutable.
+         */
         return new $class($value);
     }
 
@@ -1758,6 +1789,9 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             $field->addTypeError($value, 'array');
             return Invalid::value();
         } else {
+            if (!is_array($value)) {
+                $value = iterator_to_array($value);
+            }
             if ((null !== $minItems = $field->val('minItems')) && count($value) < $minItems) {
                 $field->addError(
                     'minItems',
@@ -1812,7 +1846,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 return empty($result) && $count > 0 ? Invalid::value() : $result;
             } else {
                 // Cast the items into a proper numeric array.
-                $result = is_array($value) ? array_values($value) : iterator_to_array($value);
+                $result = array_values($value);
                 return $result;
             }
         }
@@ -1823,7 +1857,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      *
      * @param mixed $value The value to validate.
      * @param ValidationField $field The validation results to add.
-     * @return object|Invalid Returns a clean object or **null** if validation fails.
+     * @return array|object|Invalid Returns a clean object or **null** if validation fails.
      * @throws RefNotFoundException Throws an exception when a schema `$ref` is not found.
      */
     protected function validateObject($value, ValidationField $field) {
@@ -1843,7 +1877,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             $value = $this->toObjectArray($value);
         }
 
-        if (($maxProperties = $field->val('maxProperties')) && count($value) > $maxProperties) {
+        if (($maxProperties = $field->val('maxProperties')) && (is_countable($value) ? count($value) : 0) > $maxProperties) {
             $field->addError(
                 'maxProperties',
                 [
@@ -1853,7 +1887,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             );
         }
 
-        if (($minProperties = $field->val('minProperties')) && count($value) < $minProperties) {
+        if (($minProperties = $field->val('minProperties')) && (is_countable($value) ? count($value) : 0) < $minProperties) {
             $field->addError(
                 'minProperties',
                 [
@@ -1887,9 +1921,9 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     /**
      * Validate data against the schema and return the result.
      *
-     * @param array|\Traversable|\ArrayAccess $data The data to validate.
+     * @param array|\Traversable $data The data to validate.
      * @param ValidationField $field This argument will be filled with the validation result.
-     * @return array|\ArrayObject|Invalid Returns a clean array with only the appropriate properties and the data coerced to proper types.
+     * @return array|\ArrayObject|\Traversable|Invalid Returns a clean array with only the appropriate properties and the data coerced to proper types.
      * or invalid if there are no valid properties.
      * @throws RefNotFoundException Throws an exception of a property or additional property has a `$ref` that cannot be found.
      */
@@ -1901,10 +1935,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         $isResponse = $field->isResponse();
 
         if (is_array($data)) {
-            $keys = array_keys($data);
+            $dataArray = $data;
             $clean = [];
         } else {
-            $keys = array_keys(iterator_to_array($data));
+            $dataArray = iterator_to_array($data);
             $class = get_class($data);
             $clean = new $class;
 
@@ -1913,6 +1947,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 $clean->setIteratorClass($data->getIteratorClass());
             }
         }
+        assert(is_array($clean) || $clean instanceof \ArrayAccess);
+        $keys = array_keys($dataArray);
         $keys = array_combine(array_map('strtolower', $keys), $keys);
 
         $propertyField = new ValidationField($field->getValidation(), [], '', '', $field->getOptions());
@@ -1948,7 +1984,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                     );
                 }
             } else {
-                $value = $data[$keys[$lName]];
+                        $value = $dataArray[$keys[$lName]];
                 // Check for required fields with empty strings
                 $minLength = $propertyField->val('minLength', false);
                 if ($isRequired && ($value === '') && ($minLength!=false) && $minLength > 0) {
@@ -2005,7 +2041,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                     $propertyField
                         ->setName(ltrim($field->getName()."/$key", '/'));
 
-                    $valid = $this->validateField($data[$key], $propertyField);
+                        $valid = $this->validateField($dataArray[$key], $propertyField);
                     if (Invalid::isValid($valid)) {
                         $clean[$key] = $valid;
                     }
@@ -2048,14 +2084,16 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * Cast a value to an array.
      *
      * @param \Traversable $value The value to convert.
-     * @return array Returns an array.
+     *
+     * @return \Traversable|array Returns an array.
      */
-    private function toObjectArray(\Traversable $value) {
+    private function toObjectArray(\Traversable $value): array|\Traversable {
         $class = get_class($value);
         if ($value instanceof \ArrayObject) {
             return new $class($value->getArrayCopy(), $value->getFlags(), $value->getIteratorClass());
         } elseif ($value instanceof \ArrayAccess) {
             $r = new $class;
+            assert($r instanceof \ArrayAccess);
             foreach ($value as $k => $v) {
                 $r[$k] = $v;
             }
@@ -2149,7 +2187,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @param mixed $value The field value being validated.
      * @param ValidationField $field The validation object to add errors.
      */
-    private function callValidators($value, ValidationField $field) {
+    private function callValidators($value, ValidationField $field): void {
         $valid = true;
 
         // Strip array references in the name except for the last one.
@@ -2179,6 +2217,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @link http://php.net/manual/en/jsonserializable.jsonserialize.php
      * @link http://json-schema.org/
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function jsonSerialize() {
         $seen = [$this];
@@ -2195,7 +2234,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return array Returns an array of data that `json_encode()` will recognize.
      */
     private function jsonSerializeInternal(array $seen): array {
-        $fix = function ($schema) use (&$fix, $seen) {
+        $fix = function (mixed $schema) use (&$fix, $seen): mixed {
             if ($schema instanceof Schema) {
                 if (in_array($schema, $seen, true)) {
                     return ['$ref' => '#/components/schemas/'.($schema->getID() ?: '$no-id')];
@@ -2208,7 +2247,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             if (!empty($schema['type'])) {
                 $types = (array)$schema['type'];
 
-                foreach ($types as $i => &$type) {
+                foreach ($types as &$type) {
                     // Swap datetime and timestamp to other types with formats.
                     if ($type === 'datetime') {
                         $type = 'string';
@@ -2244,11 +2283,15 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     /**
      * Get the class that's used to contain validation information.
      *
-     * @return Validation|string Returns the validation class.
+     * @return Validation|string|null Returns the validation class.
      * @deprecated
      */
     public function getValidationClass() {
         trigger_error('Schema::getValidationClass() is deprecated. Use Schema::getValidationFactory() instead.', E_USER_DEPRECATED);
+        /**
+         * @psalm-suppress DeprecatedProperty
+         * Internal read of the deprecated BC property by its own deprecated accessor.
+         */
         return $this->validationClass;
     }
 
@@ -2270,10 +2313,18 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             if ($class instanceof Validation) {
                 $result = clone $class;
             } else {
+                /**
+                 * @psalm-suppress UnsafeInstantiation
+                 * $class is the configured validation class, verified via is_a() above.
+                 */
                 $result = new $class;
             }
             return $result;
         });
+        /**
+         * @psalm-suppress DeprecatedProperty
+         * Internal write of the deprecated BC property by its own deprecated setter.
+         */
         $this->validationClass = $class;
         return $this;
     }
@@ -2287,6 +2338,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     public function withSparse() {
         $sparseSchema = $this->withSparseInternal($this, new \SplObjectStorage());
+        assert($sparseSchema instanceof Schema);
         return $sparseSchema;
     }
 
@@ -2295,7 +2347,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      *
      * @param array|Schema $schema The schema to make sparse.
      * @param \SplObjectStorage $schemas Collected sparse schemas that have already been made.
-     * @return mixed
+     * @return array|Schema
      */
     private function withSparseInternal($schema, \SplObjectStorage $schemas) {
         if ($schema instanceof Schema) {
@@ -2303,7 +2355,9 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 return $schemas[$schema];
             } else {
                 $schemas[$schema] = $sparseSchema = new Schema();
-                $sparseSchema->schema = $schema->withSparseInternal($schema->schema, $schemas);
+                $sparseArray = $schema->withSparseInternal($schema->schema, $schemas);
+                assert(is_array($sparseArray));
+                $sparseSchema->schema = $sparseArray;
                 $sparseSchema->filters = $schema->filters;
                 $sparseSchema->validators = $schema->validators;
                 $sparseSchema->flags = $schema->flags;
@@ -2324,7 +2378,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             $schema['items'] = $this->withSparseInternal($schema['items'], $schemas);
         }
         if (isset($schema['properties'])) {
-            foreach ($schema['properties'] as $name => &$property) {
+            foreach ($schema['properties'] as &$property) {
                 $property = $this->withSparseInternal($property, $schemas);
             }
         }
@@ -2360,6 +2414,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return boolean true on success or false on failure.
      * @link http://php.net/manual/en/arrayaccess.offsetexists.php
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function offsetExists($offset) {
         return isset($this->schema[$offset]);
@@ -2372,6 +2427,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return mixed Can return all value types.
      * @link http://php.net/manual/en/arrayaccess.offsetget.php
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function offsetGet($offset) {
         return isset($this->schema[$offset]) ? $this->schema[$offset] : null;
@@ -2384,6 +2440,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @param mixed $value The value to set.
      * @link http://php.net/manual/en/arrayaccess.offsetset.php
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function offsetSet($offset, $value) {
         $this->schema[$offset] = $value;
@@ -2395,6 +2452,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @param mixed $offset The offset to unset.
      * @link http://php.net/manual/en/arrayaccess.offsetunset.php
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function offsetUnset($offset) {
         unset($this->schema[$offset]);
@@ -2463,8 +2521,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 'oneOf',
                 [
                     'type' => 'string',
-                    'value' => is_scalar($propertyValue) ? $propertyValue : null,
-                    'messageCode' => is_scalar($propertyValue) ? "{value} is not a valid option." : "The value is not a valid option."
+                    'value' => $propertyValue,
+                    'messageCode' => "{value} is not a valid option."
                 ]
             );
             return null;
@@ -2498,8 +2556,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 'propertyName',
                 [
                     'type' => 'string',
-                    'value' => is_scalar($propertyValue) ? $propertyValue : null,
-                    'messageCode' => is_scalar($propertyValue) ? "{value} is not a valid option." : "The value is not a valid option."
+                    'value' => $propertyValue,
+                    'messageCode' => "{value} is not a valid option."
                 ]
             );
             return null;
