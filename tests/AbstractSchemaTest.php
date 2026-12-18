@@ -26,6 +26,9 @@ abstract class AbstractSchemaTest extends TestCase {
         set_error_handler([$this, "errorHandler"]);
     }
 
+    /**
+     * Restore the error handler installed in setUp().
+     */
     protected function tearDown(): void {
         restore_error_handler();
         parent::tearDown();
