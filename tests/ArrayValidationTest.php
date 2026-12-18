@@ -40,8 +40,8 @@ class ArrayValidationTest extends AbstractSchemaTest {
      *
      * @param array $value The value to test.
      * @param bool $expected The expected valid result.
-     * @dataProvider provideUniqueItemsTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideUniqueItemsTests')]
     public function testUniqueItems(array $value, bool $expected) {
         $sch = new Schema(['type' => 'array', 'uniqueItems' => true]);
 
@@ -54,7 +54,7 @@ class ArrayValidationTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideUniqueItemsTests() {
+    public static function provideUniqueItemsTests() {
         $r = [
             [[], true],
             [[1, 2], true],

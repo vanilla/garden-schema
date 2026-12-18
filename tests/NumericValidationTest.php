@@ -20,8 +20,8 @@ class NumericValidationTest extends TestCase {
      * @param int|float $value The value to test.
      * @param int|float $multipleOf The multiple of property.
      * @param bool $expected Whether or not the value should be valid.
-     * @dataProvider provideMultipleOfTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideMultipleOfTests')]
     public function testMultipleOf($value, $multipleOf, bool $expected) {
         $sch = new Schema([
             'type' => 'number',
@@ -37,7 +37,7 @@ class NumericValidationTest extends TestCase {
      *
      * @return array Returns a data provider.
      */
-    public function provideMultipleOfTests() {
+    public static function provideMultipleOfTests() {
         $r = [
             [1, 1, true],
             [3, 2, false],
@@ -54,8 +54,8 @@ class NumericValidationTest extends TestCase {
      * @param int $max The maximum property.
      * @param bool $exclusive The exclusiveMaximum property.
      * @param bool $expected The expected valid result.
-     * @dataProvider provideMaximumTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideMaximumTests')]
     public function testMaximum($max, bool $exclusive, bool $expected) {
         $sch = new Schema([
             'type' => 'integer',
@@ -76,7 +76,7 @@ class NumericValidationTest extends TestCase {
      *
      * @return mixed Returns a data provider array.
      */
-    public function provideMaximumTests() {
+    public static function provideMaximumTests() {
         $r = [
             [5, false, true],
             [4, false, false],
@@ -93,8 +93,8 @@ class NumericValidationTest extends TestCase {
      * @param int $min The minimum property.
      * @param bool $exclusive The exclusiveMinimum property.
      * @param bool $expected The expected valid result.
-     * @dataProvider provideMinimumTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideMinimumTests')]
     public function testMinimum($min, bool $exclusive, bool $expected) {
         $sch = new Schema([
             'type' => 'integer',
@@ -115,7 +115,7 @@ class NumericValidationTest extends TestCase {
      *
      * @return mixed Returns a data provider array.
      */
-    public function provideMinimumTests() {
+    public static function provideMinimumTests() {
         $r = [
             [5, false, true],
             [6, false, false],

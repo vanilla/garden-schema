@@ -22,8 +22,8 @@ class BackwardsCompatibilityTest extends AbstractSchemaTest {
      *
      * @param string $old The old field selector.
      * @param string $new The expected new field selector.
-     * @dataProvider provideFieldSelectorConversionTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideFieldSelectorConversionTests')]
     public function testFieldSelectorConversion(string $old, string $new) {
         $this->expectErrorNumberToOccur(E_USER_DEPRECATED, false);
         $this->assertFieldSelectorConversion($old, $new);
@@ -34,7 +34,7 @@ class BackwardsCompatibilityTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideFieldSelectorConversionTests() {
+    public static function provideFieldSelectorConversionTests() {
         $r = [
             ['', ''],
             ['backgroundColor', 'properties/backgroundColor'],
@@ -50,8 +50,8 @@ class BackwardsCompatibilityTest extends AbstractSchemaTest {
      * New field selectors should not trigger deprecation errors.
      *
      * @param string $field The field selector to test.
-     * @dataProvider provideFieldSelectorNonConversionTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideFieldSelectorNonConversionTests')]
     public function testFieldSelectorNonConversion(string $field) {
         $this->assertFieldSelectorConversion($field, $field);
     }
@@ -63,7 +63,7 @@ class BackwardsCompatibilityTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideFieldSelectorNonConversionTests() {
+    public static function provideFieldSelectorNonConversionTests() {
         $r = [
             ['items'],
             ['additionalProperties'],

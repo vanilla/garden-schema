@@ -29,6 +29,11 @@ abstract class AbstractSchemaTest extends TestCase {
         set_error_handler([$this, "errorHandler"]);
     }
 
+    protected function tearDown(): void {
+        restore_error_handler();
+        parent::tearDown();
+    }
+
     /**
      * Track errors that occur during testing.
      *
@@ -99,7 +104,7 @@ abstract class AbstractSchemaTest extends TestCase {
      *
      * @return array Returns an array of types suitable to pass to a test method.
      */
-    public function provideTypesAndData() {
+    public static function provideTypesAndData() {
         $result = [
             'array' => ['a', 'array', [1, 2, 3]],
             'object' => ['o', 'object', ['foo' => 'bar']],
@@ -119,8 +124,8 @@ abstract class AbstractSchemaTest extends TestCase {
      *
      * @return array Returns a data provider array.
      */
-    public function provideNonNullTypesAndData() {
-        $r = $this->provideTypesAndData();
+    public static function provideNonNullTypesAndData() {
+        $r = self::provideTypesAndData();
         unset($r['null']);
         return $r;
     }
@@ -130,8 +135,8 @@ abstract class AbstractSchemaTest extends TestCase {
      *
      * @return array Returns a data provider array.
      */
-    public function provideTypesAndDataNotNull(): array {
-        $result = $this->provideTypesAndData();
+    public static function provideTypesAndDataNotNull(): array {
+        $result = self::provideTypesAndData();
         unset($result['null']);
 
         return $result;
@@ -142,7 +147,7 @@ abstract class AbstractSchemaTest extends TestCase {
      *
      * @return array Returns an data set with rows in the form [short type, value].
      */
-    public function provideInvalidData() {
+    public static function provideInvalidData() {
         $result = [
             ['a', false],
             ['a', 123],

@@ -25,9 +25,9 @@ class StringValidationTest extends AbstractSchemaTest {
      * @param int $minLength The min length to test.
      * @param int $flags Flags to set on the schema.
      *
-     * @dataProvider provideMinLengthTests
      */
-    public function testMinLength($str, $code, $minLength = 3, int $flags = null) {
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideMinLengthTests')]
+    public function testMinLength($str, $code, $minLength = 3, ?int $flags = null) {
         $schema = Schema::parse(['str:s' => ['minLength' => $minLength]]);
         if ($flags) {
             $schema->setFlags($flags);
@@ -52,7 +52,7 @@ class StringValidationTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function provideMinLengthTests() {
+    public static function provideMinLengthTests() {
         $r = [
             'empty' => ['', 'required'],  // Empty string on required field now shows "required" error
             'ab' => ['ab', 'minLength'],
@@ -76,8 +76,8 @@ class StringValidationTest extends AbstractSchemaTest {
      * @param string $code The expected error code, if any.
      * @param int $maxLength The max length to test.
      *
-     * @dataProvider provideMaxLengthTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideMaxLengthTests')]
     public function testMaxLength($str, string $code = '', int $maxLength = 3) {
         $schema = Schema::parse(['str:s?' => [
             'maxLength' => $maxLength,
@@ -102,7 +102,7 @@ class StringValidationTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function provideMaxLengthTests() {
+    public static function provideMaxLengthTests() {
         $r = [
             'empty' => [''],
             'ab' => ['ab'],
@@ -120,8 +120,8 @@ class StringValidationTest extends AbstractSchemaTest {
      * @param string|array|null $exceptionMessages Null, an expected exception message, or multiple expected exception messages.
      * @param bool $forceByteLength Set this to true to force all maxLengths to be byte length.
      *
-     * @dataProvider provideByteLengths
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideByteLengths')]
     public function testByteLengthValidation(array $value, $exceptionMessages = null, bool $forceByteLength = false) {
         $schema = Schema::parse([
             'justLength:s?' => [
@@ -159,7 +159,7 @@ class StringValidationTest extends AbstractSchemaTest {
     /**
      * @return array
      */
-    public function provideByteLengths() {
+    public static function provideByteLengths() {
         return [
             'maxLength - short' => [['justLength' => '😱']],
             'maxLength - equal' => [['justLength' => '😱😱😱😱']],
@@ -184,8 +184,8 @@ class StringValidationTest extends AbstractSchemaTest {
      * @param string $str The string to test.
      * @param string $code The expected error code, if any.
      * @param string $pattern The pattern to test.
-     * @dataProvider providePatternTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('providePatternTests')]
     public function testPattern($str, $code = '', $pattern = '^[a-z]o+$') {
         $schema = Schema::parse(['str:s?' => ['pattern' => $pattern]]);
 
@@ -207,7 +207,7 @@ class StringValidationTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function providePatternTests() {
+    public static function providePatternTests() {
         $r = [
             'empty' => ['', 'pattern'],
             'fo' => ['fo', ''],
@@ -311,8 +311,8 @@ class StringValidationTest extends AbstractSchemaTest {
      *
      * @param mixed $value The value to parse.
      * @param string $expected The expected datetime.
-     * @dataProvider provideDateTimeFormatTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideDateTimeFormatTests')]
     public function testDateTimeFormat($value, $expected) {
         $schema = Schema::parse([':s' => ['format' => 'date-time']]);
 
@@ -325,7 +325,7 @@ class StringValidationTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function provideDateTimeFormatTests() {
+    public static function provideDateTimeFormatTests() {
         $dt = new \DateTimeImmutable('1:23pm');
 
         $r = [
@@ -394,8 +394,8 @@ class StringValidationTest extends AbstractSchemaTest {
      *
      * @param string $uri A URI.
      * @param bool $valid Whether the URI should be valid or invalid.
-     * @dataProvider provideUris
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideUris')]
     public function testUriFormat($uri, $valid = true) {
         $schema = Schema::parse([':s' => ['format' => 'uri']]);
 
@@ -411,7 +411,7 @@ class StringValidationTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideUris() {
+    public static function provideUris() {
         $r = [
             ['ftp://ftp.is.co.za/rfc/rfc1808.txt1'],
             ['http://www.ietf.org/rfc/rfc2396.txt'],

@@ -100,8 +100,8 @@ class BasicSchemaTest extends AbstractSchemaTest {
      *
      * @param mixed $input The input data.
      * @param bool $expected The expected boolean value.
-     * @dataProvider provideBooleanData
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideBooleanData')]
     public function testBooleanSchema($input, $expected) {
         $schema = Schema::parse([':b']);
         $valid = $schema->validate($input);
@@ -113,8 +113,8 @@ class BasicSchemaTest extends AbstractSchemaTest {
      *
      * @param mixed $value The value to parse.
      * @param \DateTimeInterface $expected The expected datetime.
-     * @dataProvider provideDateTimes
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideDateTimes')]
     public function testDateTimeFormats($value, \DateTimeInterface $expected) {
         $schema = Schema::parse([':dt']);
 
@@ -128,7 +128,7 @@ class BasicSchemaTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideDateTimes() {
+    public static function provideDateTimes() {
         $dt = new \DateTimeImmutable('1975-11-11T12:31');
 
         $r = [
@@ -192,9 +192,9 @@ class BasicSchemaTest extends AbstractSchemaTest {
      * Test data that is not required, but provided as empty.
      *
      * @param string $shortType The short data type.
-     * @dataProvider provideNonNullTypesAndData
      */
-    public function testNotRequired($shortType) {
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideNonNullTypesAndData')]
+    public function testNotRequired($shortType, ...$unused) {
         $schema = Schema::parse([
             "col:$shortType?"
         ]);
@@ -209,9 +209,9 @@ class BasicSchemaTest extends AbstractSchemaTest {
      * Test data that is not required, but provided as empty.
      *
      * @param string $shortType The short data type.
-     * @dataProvider provideTypesAndDataNotNull
      */
-    public function testRequiredEmpty($shortType) {
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideTypesAndDataNotNull')]
+    public function testRequiredEmpty($shortType, ...$unused) {
         if ($shortType === 'b') {
             $this->doTestRequiredEmptyBool();
             return;
@@ -328,8 +328,8 @@ class BasicSchemaTest extends AbstractSchemaTest {
      *
      * @param string $type The type short code.
      * @param mixed $value A value that should be invalid for the type.
-     * @dataProvider provideInvalidData
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideInvalidData')]
     public function testInvalidValues($type, $value) {
         $schema = Schema::parse([
             "col:$type?"
@@ -351,7 +351,7 @@ class BasicSchemaTest extends AbstractSchemaTest {
      *
      * @return array Returns an array of boolean data.
      */
-    public function provideBooleanData() {
+    public static function provideBooleanData() {
         return [
             'false' => [false, false],
             'false str' => ['false', false],
@@ -414,7 +414,7 @@ class BasicSchemaTest extends AbstractSchemaTest {
      * Test triggering a notice when removing unexpected parameters from validated data.
      */
     public function testValidateNotice() {
-        $this->expectNotice();
+        $this->expectErrorNumberToOccur(E_USER_NOTICE);
         $this->doValidationBehavior(Schema::VALIDATE_EXTRA_PROPERTY_NOTICE);
     }
 
@@ -445,8 +445,8 @@ class BasicSchemaTest extends AbstractSchemaTest {
      * @param string $short The short type.
      * @param string $long The long type.
      * @param mixed $sample As sample value.
-     * @dataProvider provideNonNullTypesAndData
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideNonNullTypesAndData')]
     public function testAllowNull($short, $long, $sample) {
         $schema = Schema::parse([":$short|n"]);
 
@@ -498,8 +498,8 @@ class BasicSchemaTest extends AbstractSchemaTest {
      * Objects that implement **ArrayAccess** should be returned as valid copies.
      *
      * @param string $class The name of the class to test.
-     * @dataProvider provideArrayObjectClasses
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideArrayObjectClasses')]
     public function testArrayObjectResult($class) {
         $schema = Schema::parse([':o']);
 
@@ -525,8 +525,8 @@ class BasicSchemaTest extends AbstractSchemaTest {
      * Objects that implement **ArrayAccess** should be returned as valid copies.
      *
      * @param string $class The name of the class to test.
-     * @dataProvider provideArrayObjectClasses
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideArrayObjectClasses')]
     public function testArrayObjectResultWithProperties($class) {
         $schema = Schema::parse(['a:i', 'b:s']);
 
@@ -552,7 +552,7 @@ class BasicSchemaTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function provideArrayObjectClasses() {
+    public static function provideArrayObjectClasses() {
         $r = [
             [\ArrayObject::class],
             [CustomArrayObject::class],

@@ -28,7 +28,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * A main error message should be returned even if there are no errors.
      */
     public function testMainErrorMessage() {
-        $vld = $this->createErrors('Foo');
+        $vld = self::createErrors('Foo');
 
         $this->assertSame('!Foo', $vld->getFullMessage());
     }
@@ -42,7 +42,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * @param int $fieldCount The number of fields.
      * @return TestValidation Returns a test validation object populated with data.
      */
-    private function createErrors(string $main, int $fieldlessErrorCount = 0, int $fieldErrorCount = 0, int $fieldCount = 1): TestValidation {
+    private static function createErrors(string $main, int $fieldlessErrorCount = 0, int $fieldErrorCount = 0, int $fieldCount = 1): TestValidation {
         $vld = new TestValidation();
 
         if ($main) {
@@ -66,7 +66,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * Test one error on the empty field.
      */
     public function testOneFieldlessError() {
-        $vld = $this->createErrors('', 1);
+        $vld = self::createErrors('', 1);
 
         $this->assertSame('!error 1', $vld->getFullMessage());
     }
@@ -75,7 +75,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * Test two errors on an empty field.
      */
     public function testTwoFieldlessErrors() {
-        $vld = $this->createErrors('', 2);
+        $vld = self::createErrors('', 2);
 
         $this->assertSame("!error 1 !error 2", $vld->getFullMessage());
     }
@@ -84,7 +84,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * Test one error on a field.
      */
     public function testOneFieldError() {
-        $vld = $this->createErrors('', 0, 1);
+        $vld = self::createErrors('', 0, 1);
         $this->assertSame('!error 1', $vld->getFullMessage());
     }
 
@@ -92,7 +92,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * Test two errors on a field.
      */
     public function testTwoFieldErrors() {
-        $vld = $this->createErrors('', 0, 2);
+        $vld = self::createErrors('', 0, 2);
         $this->assertSame("[Field 1]: !error 1 !error 2", $vld->getFullMessage());
     }
 
@@ -100,7 +100,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * The main error should go above field errors.
      */
     public function testMainAndFieldError() {
-        $vld = $this->createErrors('Failed', 0, 1);
+        $vld = self::createErrors('Failed', 0, 1);
 
         $this->assertSame("!Failed !error 1", $vld->getFullMessage());
     }
@@ -130,7 +130,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * The main validation message should come through in JSON.
      */
     public function testMainMessageJSON() {
-        $vld = $this->createErrors('Foo');
+        $vld = self::createErrors('Foo');
         $json = $vld->jsonSerialize();
         $this->assertSame(['message' => '!Foo', 'code' => 200, 'errors' => []], $json);
     }
@@ -139,7 +139,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * Test one fieldless error.
      */
     public function testOneFieldlessErrorJSON() {
-        $vld = $this->createErrors('', 1);
+        $vld = self::createErrors('', 1);
         $json = $vld->jsonSerialize();
         $this->assertEquals(
             [
@@ -155,7 +155,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * Test a more complex error in JSON.
      */
     public function testComplexErrorJSON() {
-        $vld = $this->createErrors('Foo', 0, 2, 2);
+        $vld = self::createErrors('Foo', 0, 2, 2);
         $vld->addError('Field X', 'error 1', ['code' => 433, 'messageCode' => 'foo']);
         $json = $vld->jsonSerialize();
         $this->assertEquals(['message' => '!Foo', 'code' => 433, 'errors' => [
@@ -172,8 +172,8 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      *
      * @param string $error The error.
      * @param string $expected The expected concat message.
-     * @dataProvider provideConcatPunctuationTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideConcatPunctuationTests')]
     public function testConcatPunctuation(string $error, string $expected) {
         $vld = new Validation();
 
@@ -185,8 +185,8 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      * The JSON data from validation should validate against the **ValidationError** schema.
      *
      * @param Validation $vld The validation data to check.
-     * @dataProvider provideValidationData
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideValidationData')]
     public function testValidationJSONAgainstSchema(Validation $vld) {
         $sch = $this->loadOpenApiSchema('#/components/schemas/ValidationError');
         $json = $vld->jsonSerialize();
@@ -200,14 +200,14 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function provideValidationData(): array {
+    public static function provideValidationData(): array {
         $r = [
             'success' => [new Validation()],
-            'main message' => [$this->createErrors('Error')],
-            'one fieldless' => [$this->createErrors('', 1)],
-            'two fieldless' => [$this->createErrors('', 2)],
-            'fields' => [$this->createErrors('', 0, 2)],
-            'all' => [$this->createErrors('Error', 2, 2, 2)],
+            'main message' => [self::createErrors('Error')],
+            'one fieldless' => [self::createErrors('', 1)],
+            'two fieldless' => [self::createErrors('', 2)],
+            'fields' => [self::createErrors('', 0, 2)],
+            'all' => [self::createErrors('Error', 2, 2, 2)],
         ];
 
         return $r;
@@ -218,7 +218,7 @@ class ValidationErrorMessageTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideConcatPunctuationTests(): array {
+    public static function provideConcatPunctuationTests(): array {
         $r = [
             ['foo', 'foo.'],
             ['foo.', 'foo.'],

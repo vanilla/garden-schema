@@ -18,7 +18,7 @@ class MultipleTypesTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideBasicMultipleTypeTests() {
+    public static function provideBasicMultipleTypeTests() {
         $r = [
             ['integer array 1', 123],
             ['integer array 2', [1]],
@@ -47,8 +47,8 @@ class MultipleTypesTest extends AbstractSchemaTest {
      * @param string $types A space delimited string of type names.
      * @param mixed $value A value to test.
      * @param mixed $expected The expected valid value.
-     * @dataProvider provideBasicMultipleTypeTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideBasicMultipleTypeTests')]
     public function testBasicMultipleTypes($types, $value, $expected = null) {
         $types = array_filter(explode(' ', $types), function ($v) {
             return !is_numeric($v);
@@ -75,8 +75,8 @@ class MultipleTypesTest extends AbstractSchemaTest {
      * @param string $short The short code which is not used.
      * @param string $type The type to test.
      * @param mixed $value A valid value for the type.
-     * @dataProvider provideTypesAndData
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideTypesAndData')]
     public function testTypeAndArrayOfType($short, $type, $value) {
         if ($type === 'array') {
             // Just return because this isn't really a valid test to skip.
@@ -110,8 +110,8 @@ class MultipleTypesTest extends AbstractSchemaTest {
      *
      * @param mixed $value The value to test.
      * @param mixed $expected The expected valid data.
-     * @dataProvider provideExpandUserCaseTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideExpandUserCaseTests')]
     public function testExpandUseCase($value, $expected) {
         $sch = new Schema([
             'type' => [
@@ -134,7 +134,7 @@ class MultipleTypesTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function provideExpandUserCaseTests() {
+    public static function provideExpandUserCaseTests() {
         $r = [
             ['true', true],
             ['1', true],

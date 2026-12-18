@@ -99,7 +99,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @param array $schema The array schema to validate against.
      * @param callable $refLookup The function used to lookup references.
      */
-    public function __construct(array $schema = [], callable $refLookup = null) {
+    public function __construct(array $schema = [], ?callable $refLookup = null) {
         $this->schema = $schema;
 
         $this->refLookup = $refLookup ?? function (/** @scrutinizer ignore-unused */
