@@ -10,6 +10,6 @@ namespace Garden\Schema;
 /**
  * An exception that occurs when parsing a schema.
  */
-class ParseException extends \Exception {
+final class ParseException extends \Exception {
 
 }

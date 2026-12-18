@@ -34,6 +34,8 @@ use ReflectionUnionType;
  * properties appear in each variant. You can also define custom variant enums.
  *
  * The serializationVariant controls which properties are included in toArray() and JSON output.
+ *
+ * @template-implements \ArrayAccess<array-key, mixed>
  */
 abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializable {
     use EntityTrait;
@@ -59,6 +61,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      *                                   You can use SchemaVariant or any custom BackedEnum.
      * @return Schema
      */
+    #[\Override]
     public static function getSchema(?\BackedEnum $variant = null): Schema {
         return static::getStaticSchema($variant ?? SchemaVariant::Full);
     }
@@ -229,7 +232,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
         // Only include alt names for properties that are in this variant
         $altNameMapping = CollectedAltNameMapping::collect($includedProperties);
         if (!$altNameMapping->isEmpty()) {
-            $schema->addFilter('', function ($data) use ($altNameMapping) {
+            $schema->addFilter('', function (mixed $data) use ($altNameMapping) {
                 if (!is_array($data)) {
                     return $data;
                 }
@@ -240,7 +243,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
         // Collect sub-property mappings and add filter for nested property construction
         $subPropertyMappings = CollectedSubPropertyMappings::collect($includedProperties);
         if (!$subPropertyMappings->isEmpty()) {
-            $schema->addFilter('', function ($data) use ($subPropertyMappings) {
+            $schema->addFilter('', function (mixed $data) use ($subPropertyMappings) {
                 if (!is_array($data)) {
                     return $data;
                 }
@@ -267,7 +270,6 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
         // Check for IncludeOnlyInVariant first (takes precedence)
         $includeOnlyAttrs = $property->getAttributes(IncludeOnlyInVariant::class);
         if (!empty($includeOnlyAttrs)) {
-            /** @var IncludeOnlyInVariant $includeOnly */
             $includeOnly = $includeOnlyAttrs[0]->newInstance();
             return $includeOnly->includesVariant($variant);
         }
@@ -275,7 +277,6 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
         // Check for ExcludeFromVariant
         $excludeAttrs = $property->getAttributes(ExcludeFromVariantInterface::class, \ReflectionAttribute::IS_INSTANCEOF);
         foreach ($excludeAttrs as $excludeAttr) {
-            /** @var ExcludeFromVariantInterface $exclude */
             $exclude = $excludeAttr->newInstance();
             if ($exclude->excludesVariant($variant)) {
                 return false;
@@ -372,7 +373,12 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      *                                   This is passed to nested entities during hydration.
      * @return static
      */
+    #[\Override]
     public static function fromValidated(array $clean, ?\BackedEnum $variant = null): static {
+        /**
+         * @psalm-suppress UnsafeInstantiation
+         * Late static binding is by design: fromValidated() constructs the called entity subclass.
+         */
         $entity = new static();
         $schemaProperties = static::getStaticSchemaProperties($variant ?? SchemaVariant::Full);
 
@@ -387,6 +393,11 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
             if (!array_key_exists($name, $clean)) {
                 if ($info->hasEntityDefault) {
                     // The property type implements EntityDefaultInterface
+                    /**
+                     * @psalm-suppress InvalidStringClass
+                     * @psalm-suppress UndefinedClass
+                     * $info->typeName is the reflected property type for this kind; dynamic dispatch is by design.
+                     */
                     $entity->{$name} = $info->typeName::default();
                 } elseif ($info->typeName !== null && $info->allowsNull && !$info->hasDefault) {
                     // Initialize nullable properties with null if not provided
@@ -435,18 +446,33 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
                     return;
                 }
                 if (!$value instanceof $typeName) {
+                    /**
+                     * @psalm-suppress InvalidStringClass
+                     * @psalm-suppress UndefinedClass
+                     * $typeName is the reflected property type for this kind; dynamic dispatch is by design.
+                     */
                     $value = $typeName::fromValidated($value, $variant);
                 }
                 break;
             case EntityPropertyInfo::KIND_ENUM:
                 // Handle enum conversion if Schema didn't already convert it
                 if (!$value instanceof $typeName && $value !== null) {
+                    /**
+                     * @psalm-suppress InvalidStringClass
+                     * @psalm-suppress UndefinedClass
+                     * $typeName is the reflected property type for this kind; dynamic dispatch is by design.
+                     */
                     $value = $typeName::from($value);
                 }
                 break;
             case EntityPropertyInfo::KIND_ARRAY_OBJECT:
                 // Convert array to ArrayObject instance
                 if (is_array($value)) {
+                    /**
+                     * @psalm-suppress InvalidStringClass
+                     * @psalm-suppress UndefinedClass
+                     * $typeName is the reflected property type for this kind; dynamic instantiation is by design.
+                     */
                     $value = new $typeName($value);
                 }
                 break;
@@ -454,7 +480,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
                 // A property typed as DateTimeImmutable uses the configured date class.
                 // A property typed as a specific subclass keeps that subclass.
                 if ($value !== null && ($value instanceof \DateTimeInterface || is_string($value))) {
-                    $dateClass = $typeName === \DateTimeImmutable::class ? null : $typeName;
+                    $dateClass = $typeName !== null && $typeName !== \DateTimeImmutable::class && is_subclass_of($typeName, \DateTimeImmutable::class) ? $typeName : null;
                     $value = Schema::createDate($value, $dateClass);
                 }
                 break;
@@ -596,9 +622,8 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
             return $parentVariant;
         }
 
-        /** @var NestedVariant $nestedVariant */
         $nestedVariant = $attributes[0]->newInstance();
-        return $nestedVariant->resolveVariant($parentVariant) ?? $parentVariant;
+        return $nestedVariant->resolveVariant($parentVariant);
     }
 
     /**
@@ -707,7 +732,6 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
         foreach ($properties as $property) {
             $attributes = $property->getAttributes(SchemaOrder::class);
             if (!empty($attributes)) {
-                /** @var SchemaOrder $schemaOrder */
                 $schemaOrder = $attributes[0]->newInstance();
                 $ordered[] = ['property' => $property, 'order' => $schemaOrder->getOrder()];
             } else {
@@ -752,7 +776,6 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
 
         $mergedSchema = null;
         foreach ($attributes as $attribute) {
-            /** @var PropertySchemaInterface $propertySchemaAttr */
             $propertySchemaAttr = $attribute->newInstance();
             $attributeSchema = $propertySchemaAttr->getSchema();
 
@@ -781,6 +804,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      *
      * @return array
      */
+    #[\Override]
     public function toArray(?\BackedEnum $variant = null, EntityFieldFormat $format = EntityFieldFormat::Canonical): array {
         return match ($format) {
             EntityFieldFormat::Canonical => $this->toCanonicalArray($variant),
@@ -957,7 +981,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
             return $result;
         }
         if (is_array($value)) {
-            return array_map(fn($v) => $this->valueToArrayWithVariant($v, $variant), $value);
+            return array_map(fn($v): mixed => $this->valueToArrayWithVariant($v, $variant), $value);
         }
 
         if ($value instanceof \JsonSerializable) {
@@ -973,6 +997,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      *
      * @return array
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function jsonSerialize() {
         return $this->toArray($this->serializationVariant);
@@ -986,6 +1011,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      * @param mixed $offset
      * @return bool
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function offsetExists($offset) {
         $info = static::getPropertyInfos()[$offset] ?? null;
@@ -1005,6 +1031,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      * @param mixed $offset
      * @return mixed
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function &offsetGet($offset) {
         if (!$this->offsetExists($offset)) {
@@ -1022,6 +1049,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      * @param mixed $offset
      * @param mixed $value
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function offsetSet($offset, $value) {
         if (!property_exists(static::class, $offset)) {
@@ -1041,6 +1069,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      *
      * @param mixed $offset
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function offsetUnset($offset) {
         throw new \BadMethodCallException("Cannot unset properties on an Entity.");

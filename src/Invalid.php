@@ -14,7 +14,8 @@ namespace Garden\Schema;
  * The purpose of this class is to provide an alternative to **null** for invalid values when **null** could be considered
  * valid. This class is not meant to be used outside of this library unless you are extended the schema somehow.
  */
-class Invalid {
+final class Invalid {
+    /** @var Invalid|null */
     private static $value;
 
     /**

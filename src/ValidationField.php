@@ -12,7 +12,7 @@ namespace Garden\Schema;
  *
  * This is an internal class and may change in the future.
  */
-class ValidationField {
+final class ValidationField {
     /**
      * @var array|Schema
      */
@@ -79,6 +79,7 @@ class ValidationField {
      */
     public function addTypeError($value, $type = '') {
         $type = $type ?: $this->getType();
+        $typeString = is_array($type) ? implode('|', $type) : $type;
 
         $this->validation->addError(
             $this->getName(),
@@ -86,7 +87,7 @@ class ValidationField {
             [
                 'type' => $type,
                 'value' => is_scalar($value) ? $value : null,
-                'messageCode' => is_scalar($value) ? "{field}: {value} is not a valid $type." : "{field}: The value is not a valid $type."
+                'messageCode' => is_scalar($value) ? "{field}: {value} is not a valid $typeString." : "{field}: The value is not a valid $typeString."
             ]
         );
 
@@ -227,7 +228,7 @@ class ValidationField {
     /**
      * Get the error count for this field.
      */
-    public function getErrorCount() {
+    public function getErrorCount(): int {
         return $this->getValidation()->getErrorCount($this->getName());
     }
 

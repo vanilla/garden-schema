@@ -12,7 +12,7 @@ namespace Garden\Schema;
  *
  * @see https://swagger.io/docs/specification/using-ref/
  */
-class ArrayRefLookup {
+final class ArrayRefLookup {
     /**
      * @var array|\ArrayAccess
      */
@@ -36,7 +36,7 @@ class ArrayRefLookup {
      */
     public function __invoke(string $ref) {
         $urlParts = parse_url($ref);
-        if (!empty($urlParts['host']) || !empty($urlParts['path'])) {
+        if (($urlParts['host'] ?? '') !== '' || ($urlParts['path'] ?? '') !== '') {
             throw new \InvalidArgumentException("Only local schema references are supported. ($ref)", 400);
         }
         $fragment = $urlParts['fragment'] ?? '';

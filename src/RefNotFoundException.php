@@ -12,7 +12,7 @@ use Throwable;
 /**
  * An exception that represents a reference not being found.
  */
-class RefNotFoundException extends \Exception {
+final class RefNotFoundException extends \Exception {
     /**
      * RefNotFoundException constructor.
      *
@@ -20,7 +20,7 @@ class RefNotFoundException extends \Exception {
      * @param int $number The error number.
      * @param Throwable|null $previous The previous exeption.
      */
-    public function __construct(string $message = "", $number = 404, Throwable $previous = null) {
+    public function __construct(string $message = "", $number = 404, ?Throwable $previous = null) {
         parent::__construct($message, $number, $previous);
     }
 }

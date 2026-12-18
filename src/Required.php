@@ -21,7 +21,7 @@ namespace Garden\Schema;
  * ```
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-class Required extends PropertySchema {
+final class Required extends PropertySchema {
     public function __construct() {
         parent::__construct([]);
     }

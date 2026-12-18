@@ -13,7 +13,7 @@ namespace Garden\Schema;
  * The validation object collects errors and is mutable. Once it's ready to be thrown as an exception it gets converted
  * to an instance of the immutable {@link ValidationException} class.
  */
-class ValidationException extends \Exception implements \JsonSerializable {
+final class ValidationException extends \Exception implements \JsonSerializable {
     /**
      * @var Validation
      */
@@ -36,6 +36,7 @@ class ValidationException extends \Exception implements \JsonSerializable {
      * @return mixed data which can be serialized by <b>json_encode</b>,
      * which is a value of any type other than a resource.
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function jsonSerialize() {
         return $this->validation->jsonSerialize();

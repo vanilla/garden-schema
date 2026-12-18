@@ -9,6 +9,9 @@ namespace Garden\Schema;
 
 /**
  * A class for collecting validation errors.
+ *
+ * @psalm-suppress ClassMustBeFinal
+ * Intentionally not final: extended by downstream/test subclasses (e.g. Garden\Schema\Tests\Fixtures\TestValidation).
  */
 class Validation implements \JsonSerializable {
     /**
@@ -39,6 +42,10 @@ class Validation implements \JsonSerializable {
      * @return Validation Returns a new instance.
      */
     public static function createValidation() {
+        /**
+         * @psalm-suppress UnsafeInstantiation
+         * Late static binding is the point of this factory: subclasses are instantiated via their own createValidation().
+         */
         return new static();
     }
 
@@ -312,7 +319,7 @@ class Validation implements \JsonSerializable {
      * Get the error message for an error row.
      *
      * @param array $error The error row.
-     * @return string Returns a formatted/translated error message.
+     * @return string|null Returns a formatted/translated error message.
      */
     private function formatErrorMessage(array $error) {
         if (isset($error['messageCode'])) {
@@ -333,9 +340,10 @@ class Validation implements \JsonSerializable {
      *
      * @param string $format The message format.
      * @param array $context The context arguments to apply to the message.
-     * @return string Returns a formatted string.
+     *
+     * @return null|string Returns a formatted string.
      */
-    private function formatMessage($format, $context = []) {
+    private function formatMessage($format, $context = []): string|null {
         $format = $this->translate($format);
 
         $msg = preg_replace_callback('`({[^{}]+})`', function ($m) use ($context) {
@@ -344,12 +352,14 @@ class Validation implements \JsonSerializable {
 
             switch ($field) {
                 case 'value':
-                    return $this->formatValue($context[$field] ?? null);
+                    $formattedValue = $this->formatValue($context[$field] ?? null);
+                    return $formattedValue === false ? '' : $formattedValue;
                 case 'field':
                     $field = $context['field'] ?: 'value';
                     return $this->formatFieldName($field);
                 default:
-                    return $this->formatField(isset($context[$field]) ? $context[$field] : null, $args);
+                    $fieldValue = $field !== null && isset($context[$field]) ? $context[$field] : null;
+                    return $this->formatField($fieldValue, $args);
             }
         }, $format);
         return $msg;
@@ -359,9 +369,10 @@ class Validation implements \JsonSerializable {
      * Format a value for output in a message.
      *
      * @param mixed $value The value to format.
-     * @return string Returns the formatted value.
+     *
+     * @return false|string Returns the formatted value.
      */
-    protected function formatValue($value): string {
+    protected function formatValue($value): string|false {
         if (is_string($value) && mb_strlen($value) > 20) {
             $value = mb_substr($value, 0, 20).'…';
         }
@@ -515,7 +526,7 @@ class Validation implements \JsonSerializable {
      *
      * @param string $field The name and path of the field to add or an empty string if this is a global error.
      * @param string $error The message code.
-     * @param array $options An array of additional information to add to the error entry or a numeric error code.
+     * @param array|int $options An array of additional information to add to the error entry or a numeric error code.
      *
      * - **messageCode**: A specific message translation code for the final error.
      * - **number**: An error number for the error.
@@ -583,7 +594,7 @@ class Validation implements \JsonSerializable {
         // Generate the message by concatenating all of the errors together.
         $messages = [];
         foreach ($errors as $field => $error) {
-            $message = $this->formatErrorMessage($error + ['field' => $field]);
+            $message = $this->formatErrorMessage($error + ['field' => $field]) ?? '';
             if ($punctuate && preg_match('`\PP$`u', $message)) {
                 $message = sprintf($sentence, $message);
             }
@@ -599,6 +610,7 @@ class Validation implements \JsonSerializable {
      * which is a value of any type other than a resource.
      * @link http://php.net/manual/en/jsonserializable.jsonserialize.php
      */
+    #[\Override]
     #[\ReturnTypeWillChange]
     public function jsonSerialize() {
         $errors = [];

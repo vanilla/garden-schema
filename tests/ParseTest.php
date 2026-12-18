@@ -120,9 +120,9 @@ class ParseTest extends AbstractSchemaTest {
      *
      * @param string $short The short type to test.
      * @param string $type The type to test.
-     * @dataProvider provideNonNullTypesAndData
      */
-    public function testRootSchemas($short, $type) {
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideNonNullTypesAndData')]
+    public function testRootSchemas($short, $type, ...$unused) {
         $schema = Schema::parse([":$short" => 'desc']);
 
         $expected = ['type' => $type, 'description' => 'desc'];
@@ -188,8 +188,8 @@ class ParseTest extends AbstractSchemaTest {
      *
      * @param array $arr The schema array.
      * @param array $json A expected JSON schema array.
-     * @dataProvider provideFormatToTypeConversionTests
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideFormatToTypeConversionTests')]
     public function testTypeToFormatConversion($arr, $json) {
         $schema = new Schema($arr);
         $this->assertEquals($json, $schema->jsonSerialize());
@@ -200,7 +200,7 @@ class ParseTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider array.
      */
-    public function provideFormatToTypeConversionTests() {
+    public static function provideFormatToTypeConversionTests() {
         $r = [
             'datetime' => [
                 ['type' => 'datetime'],
@@ -232,8 +232,8 @@ class ParseTest extends AbstractSchemaTest {
      *
      * @param string $style The field style.
      * @param string $delimiter The array delimiter.
-     * @dataProvider provideFieldStyles
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('provideFieldStyles')]
     public function testFieldStyle($style, $delimiter) {
         $sch = Schema::parse(['' => [
             'type' => 'array',
@@ -254,7 +254,7 @@ class ParseTest extends AbstractSchemaTest {
      *
      * @return array Returns a data provider.
      */
-    public function provideFieldStyles() {
+    public static function provideFieldStyles() {
         $r = [
             'form' => ['form', ','],
             'spaceDelimited' => ['spaceDelimited', ' '],

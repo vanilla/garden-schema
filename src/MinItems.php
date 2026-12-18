@@ -17,7 +17,7 @@ namespace Garden\Schema;
  * ```
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::IS_REPEATABLE)]
-class MinItems extends PropertySchema {
+final class MinItems extends PropertySchema {
     /**
      * @param int $minItems The minimum number of items in the array.
      */

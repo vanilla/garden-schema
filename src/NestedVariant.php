@@ -40,7 +40,7 @@ namespace Garden\Schema;
  * or arrays of entities. It has no effect on scalar properties.
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY)]
-class NestedVariant {
+final class NestedVariant {
     /**
      * @var \BackedEnum The variant to use for the nested entity.
      */

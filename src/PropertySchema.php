@@ -46,6 +46,7 @@ class PropertySchema implements PropertySchemaInterface {
     /**
      * @return Schema Returns the schema for the property.
      */
+    #[\Override]
     public function getSchema(): Schema {
         return new Schema($this->schema);
     }

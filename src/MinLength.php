@@ -17,7 +17,7 @@ namespace Garden\Schema;
  * ```
  */
 #[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::IS_REPEATABLE)]
-class MinLength extends PropertySchema {
+final class MinLength extends PropertySchema {
     /**
      * @param int $minLength The minimum length of the string.
      */
