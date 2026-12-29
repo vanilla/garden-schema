@@ -485,6 +485,28 @@ class Validation implements \JsonSerializable {
     }
 
     /**
+     * Check whether a field has an error with a given code, without formatting any messages.
+     *
+     * Mirrors the effective code used by {@link pluckError()}: a numeric `code` option
+     * overrides the stored `error` value.
+     *
+     * @param string $field The full path to the field.
+     * @param string $code The error code to look for.
+     * @return bool Returns true if such an error exists.
+     */
+    public function hasFieldErrorCode(string $field, string $code): bool {
+        foreach ($this->errors[$field] ?? [] as $error) {
+            $effectiveCode = isset($error['code']) && is_numeric($error['code'])
+                ? $error['code']
+                : ($error['error'] ?? null);
+            if ($effectiveCode === $code) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Merge another validation object with this one.
      *
      * @param Validation $validation The validation object to merge.
