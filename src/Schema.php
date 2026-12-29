@@ -49,6 +49,11 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     ];
 
     /**
+     * @var array<string, string>|null Alias => type map built from {@link $types} on first use.
+     */
+    private static ?array $typeAliases = null;
+
+    /**
      * @var string The regular expression to strictly determine if a string is a date.
      */
     private static $DATE_REGEX = '`^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?`i';
@@ -326,20 +331,26 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         $typeStr = '';
         $name = $key;
 
+        // The regexes below can only match when their literal anchors are present, so
+        // guard them with cheap string checks instead of paying for failed matches
+        // on every plain "field:type" key.
+        $endsQuestion = str_ends_with($key, '?');
+        $startsColon = ($key[0] ?? '') === ':';
+
         // Handle "field:type?" notation (optional named field)
-        if (preg_match('/^(.+):([a-z|]+)\?$/', $key, $matches)) {
+        if ($endsQuestion && preg_match('/^(.+):([a-z|]+)\?$/', $key, $matches)) {
             $name = $matches[1];
             $typeStr = $matches[2];
             $required = false;
         }
         // Handle ":type?" notation (optional unnamed root)
-        elseif (preg_match('/^:([a-z]+(?:\|[a-z]+)*)\?$/', $key, $matches)) {
+        elseif ($startsColon && $endsQuestion && preg_match('/^:([a-z]+(?:\|[a-z]+)*)\?$/', $key, $matches)) {
             $name = '';
             $typeStr = $matches[1];
             $required = false;
         }
         // Handle ":type" notation (required unnamed root)
-        elseif (preg_match('/^:([a-z]+(?:\|[a-z]+)*)$/', $key, $matches)) {
+        elseif ($startsColon && preg_match('/^:([a-z]+(?:\|[a-z]+)*)$/', $key, $matches)) {
             $name = '';
             $typeStr = $matches[1];
             $required = true;
@@ -460,12 +471,16 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         if (isset(self::$types[$alias])) {
             return $alias;
         }
-        foreach (self::$types as $type => $aliases) {
-            if (in_array($alias, $aliases, true)) {
-                return $type;
+        if (self::$typeAliases === null) {
+            $aliases = [];
+            foreach (self::$types as $type => $typeAliases) {
+                foreach ($typeAliases as $typeAlias) {
+                    $aliases[$typeAlias] ??= $type;
+                }
             }
+            self::$typeAliases = $aliases;
         }
-        return null;
+        return self::$typeAliases[$alias] ?? null;
     }
 
     /**
@@ -949,6 +964,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
     private function lookupSchema($schema, string $schemaPath) {
         if ($schema instanceof Schema) {
             return [$schema, $schemaPath];
+        } elseif (is_array($schema) && empty($schema['$ref'])) {
+            return [$schema, $schemaPath];
         } else {
             $lookup = $this->getRefLookup();
             $visited = [];
@@ -1061,12 +1078,14 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             $result = null;
         } else {
             // Look for a discriminator.
-            if (!empty($field->val('discriminator'))) {
+            $fieldDef = $field->getField();
+            if (!empty($fieldDef['discriminator'])) {
                 $field = $this->resolveDiscriminator($value, $field);
+                $fieldDef = $field?->getField();
             }
 
             if ($field !== null) {
-                if($field->hasAllOf()) {
+                if (isset($fieldDef['allOf'])) {
                     $result = $this->validateAllOf($value, $field);
                 } else {
                     // Validate the field's type.
@@ -1087,7 +1106,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         }
 
         // Validate a custom field validator.
-        if (Invalid::isValid($result)) {
+        if (Invalid::isValid($result) && !empty($this->validators)) {
             $this->callValidators($result, $field);
         }
 
@@ -1104,7 +1123,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     private function filterField($value, ValidationField $field, bool &$validated = false) {
         // Check for limited support for Open API style.
-        if (!empty($field->val('style')) && is_string($value)) {
+        $style = is_string($value) ? ($field->getField()['style'] ?? null) : null;
+        if (!empty($style)) {
             $doFilter = true;
             if ($field->hasType('boolean') && in_array($value, ['true', 'false', '0', '1'], true)) {
                 $doFilter = false;
@@ -1113,7 +1133,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
 
             if ($doFilter) {
-                switch ($field->val('style')) {
+                switch ($style) {
                     case 'form':
                         $value = explode(',', $value);
                         break;
@@ -1127,7 +1147,9 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
         }
 
-        $value = $this->callFilters($value, $field, $validated);
+        if (!empty($this->filters)) {
+            $value = $this->callFilters($value, $field, $validated);
+        }
 
         return $value;
     }
@@ -1141,6 +1163,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return mixed Returns the filtered value. If there are no filters for the field then the original value is returned.
      */
     private function callFilters($value, ValidationField $field, bool &$validated = false) {
+        if (empty($this->filters)) {
+            return $value;
+        }
+
         // Strip array references in the name except for the last one.
         $key = $field->getSchemaPath();
         if (!empty($this->filters[$key])) {
@@ -1301,6 +1327,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return bool|Invalid Returns the cleaned value or invalid if validation fails.
      */
     protected function validateBoolean($value, ValidationField $field) {
+        if (is_bool($value)) {
+            return $value;
+        }
+
         $value = $value === null ? $value : filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         if ($value === null) {
             $field->addTypeError($value, 'boolean');
@@ -1327,11 +1357,15 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             return $this->validateTimestamp($value, $field);
         }
 
-        $result = filter_var($value, FILTER_VALIDATE_INT);
+        if (is_int($value)) {
+            $result = $value;
+        } else {
+            $result = filter_var($value, FILTER_VALIDATE_INT);
 
-        if ($result === false) {
-            $field->addTypeError($value, 'integer');
-            return Invalid::value();
+            if ($result === false) {
+                $field->addTypeError($value, 'integer');
+                return Invalid::value();
+            }
         }
 
         $result = $this->validateNumberProperties($result, $field);
@@ -1366,9 +1400,18 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return int|float|Invalid Returns the number of invalid.
      */
     private function validateNumberProperties($value, ValidationField $field) {
+        $fieldDef = $field->getField();
+        $multipleOf = $fieldDef['multipleOf'] ?? null;
+        $maximum = $fieldDef['maximum'] ?? null;
+        $minimum = $fieldDef['minimum'] ?? null;
+
+        if (!$multipleOf && !$maximum && !$minimum) {
+            return $value;
+        }
+
         $count = $field->getErrorCount();
 
-        if ($multipleOf = $field->val('multipleOf')) {
+        if ($multipleOf) {
             $divided = $value / $multipleOf;
 
             if ($divided != round($divided)) {
@@ -1376,8 +1419,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
         }
 
-        if ($maximum = $field->val('maximum')) {
-            $exclusive = $field->val('exclusiveMaximum');
+        if ($maximum) {
+            $exclusive = $fieldDef['exclusiveMaximum'] ?? null;
 
             if ($value > $maximum || ($exclusive && $value == $maximum)) {
                 if ($exclusive) {
@@ -1388,8 +1431,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
         }
 
-        if ($minimum = $field->val('minimum')) {
-            $exclusive = $field->val('exclusiveMinimum');
+        if ($minimum) {
+            $exclusive = $fieldDef['exclusiveMinimum'] ?? null;
 
             if ($value < $minimum || ($exclusive && $value == $minimum)) {
                 if ($exclusive) {
@@ -1411,10 +1454,16 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return float|Invalid Returns a number or **null** if validation fails.
      */
     protected function validateNumber($value, ValidationField $field) {
-        $result = filter_var($value, FILTER_VALIDATE_FLOAT);
-        if ($result === false) {
-            $field->addTypeError($value, 'number');
-            return Invalid::value();
+        if (is_float($value)) {
+            $result = $value;
+        } elseif (is_int($value)) {
+            $result = (float)$value;
+        } else {
+            $result = filter_var($value, FILTER_VALIDATE_FLOAT);
+            if ($result === false) {
+                $field->addTypeError($value, 'number');
+                return Invalid::value();
+            }
         }
 
         $result = $this->validateNumberProperties($result, $field);
@@ -1468,15 +1517,17 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return string|Invalid Returns the valid string or **null** if validation fails.
      */
     protected function validateString($value, ValidationField $field) {
-        $enumClassName = $field->val('enumClassName');
+        $fieldDef = $field->getField();
+        $enumClassName = $fieldDef['enumClassName'] ?? null;
         if (!empty($enumClassName) && class_exists($enumClassName)) {
             return $this->validateEnum($value, $field);
         }
 
-        if ($field->val('format') === 'date-time') {
+        $format = $fieldDef['format'] ?? null;
+        if ($format === 'date-time') {
             // Skip format validation for optional fields with empty strings
             // Determine if this field is optional by checking parent schema's required array
-            if ($this->isFieldOptional($field) && $value === '') {
+            if ($value === '' && $this->isFieldOptional($field)) {
                 return $value;
             }
 
@@ -1484,7 +1535,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             return $result;
         }
 
-        if ($field->val('format') === 'uuid') {
+        if ($format === 'uuid') {
             $result = $this->validateUuid($value, $field);
             return $result;
         }
@@ -1497,8 +1548,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             return Invalid::value();
         }
 
-        $mbStrLen = mb_strlen($value);
-        if (($minLength = $field->val('minLength', 0)) > 0 && $mbStrLen < $minLength) {
+        $minLength = $fieldDef['minLength'] ?? 0;
+        $maxLength = $fieldDef['maxLength'] ?? 0;
+        $mbStrLen = ($minLength > 0 || $maxLength > 0) ? mb_strlen($value) : 0;
+        if ($minLength > 0 && $mbStrLen < $minLength) {
             $field->addError(
                 'minLength',
                 [
@@ -1508,7 +1561,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             );
         }
 
-        if (($maxLength = $field->val('maxLength', 0)) > 0 && $mbStrLen > $maxLength) {
+        if ($maxLength > 0 && $mbStrLen > $maxLength) {
             $field->addError(
                 'maxLength',
                 [
@@ -1520,7 +1573,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         }
 
         $useLengthAsByteLength = !$this->hasFlag(self::VALIDATE_STRING_LENGTH_AS_UNICODE);
-        $maxByteLength = $field->val('maxByteLength') ?? ($useLengthAsByteLength ? $maxLength : null);
+        $maxByteLength = $fieldDef['maxByteLength'] ?? ($useLengthAsByteLength ? $maxLength : null);
         if ($maxByteLength !== null && $maxByteLength > 0) {
             $byteStrLen = strlen($value);
             if ($byteStrLen > $maxByteLength) {
@@ -1535,7 +1588,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
         }
 
-        if ($pattern = $field->val('pattern')) {
+        if ($pattern = ($fieldDef['pattern'] ?? null)) {
             $regex = '`'.str_replace('`', preg_quote('`', '`'), $pattern).'`';
 
             if (!preg_match($regex, $value)) {
@@ -1548,7 +1601,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 );
             }
         }
-        if ($format = $field->val('format')) {
+        if ($format) {
             $type = $format;
             switch ($format) {
                 case 'date':
@@ -1786,8 +1839,9 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 );
             }
 
-            if ($field->val('items') !== null) {
-                list ($items, $schemaPath) = $this->lookupSchema($field->val('items'), $field->getSchemaPath().'/items');
+            $itemsDef = $field->val('items');
+            if ($itemsDef !== null) {
+                list ($items, $schemaPath) = $this->lookupSchema($itemsDef, $field->getSchemaPath().'/items');
 
                 // Validate each of the types.
                 $itemValidation = new ValidationField(
@@ -1827,8 +1881,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @throws RefNotFoundException Throws an exception when a schema `$ref` is not found.
      */
     protected function validateObject($value, ValidationField $field) {
+        $fieldDef = $field->getField();
+
         // If entityClassName is specified and value is already that entity type, accept it.
-        $entityClassName = $field->val('entityClassName');
+        $entityClassName = $fieldDef['entityClassName'] ?? null;
         if ($entityClassName && $value instanceof $entityClassName) {
             return $value;
         }
@@ -1836,7 +1892,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         if (!$this->isArray($value) || isset($value[0])) {
             $field->addTypeError($value, 'object');
             return Invalid::value();
-        } elseif (is_array($field->val('properties')) || null !== $field->val('additionalProperties')) {
+        } elseif (is_array($fieldDef['properties'] ?? null) || null !== ($fieldDef['additionalProperties'] ?? null)) {
             // Validate the data against the internal schema.
             $value = $this->validateProperties($value, $field);
         } elseif (!is_array($value)) {
@@ -1864,7 +1920,6 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         }
 
         // Cast to Entity if entityClassName is specified.
-        $entityClassName = $field->val('entityClassName');
         if ($entityClassName && class_exists($entityClassName) && is_subclass_of($entityClassName, EntityInterface::class)) {
             if (Invalid::isValid($value) && is_array($value)) {
                 return $entityClassName::fromValidated($value);
@@ -1901,10 +1956,16 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         $isResponse = $field->isResponse();
 
         if (is_array($data)) {
-            $keys = array_keys($data);
             $clean = [];
+            $keys = [];
+            foreach ($data as $dataKey => $_) {
+                $keys[strtolower((string)$dataKey)] = $dataKey;
+            }
         } else {
-            $keys = array_keys(iterator_to_array($data));
+            $keys = [];
+            foreach (array_keys(iterator_to_array($data)) as $dataKey) {
+                $keys[strtolower((string)$dataKey)] = $dataKey;
+            }
             $class = get_class($data);
             $clean = new $class;
 
@@ -1913,24 +1974,32 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 $clean->setIteratorClass($data->getIteratorClass());
             }
         }
-        $keys = array_combine(array_map('strtolower', $keys), $keys);
 
-        $propertyField = new ValidationField($field->getValidation(), [], '', '', $field->getOptions());
+        $validation = $field->getValidation();
+        $baseName = $field->getName();
+        $basePath = $field->getSchemaPath();
+        $propertyField = new ValidationField($validation, [], '', '', $field->getOptions());
 
         // Loop through the schema fields and validate each one.
         foreach ($properties as $propertyName => $property) {
-            list($property, $schemaPath) = $this->lookupSchema($property, $field->getSchemaPath().'/properties/'.self::escapeRef($propertyName));
+            $escapedName = self::escapeRef($propertyName);
+            if ($property instanceof Schema || (is_array($property) && empty($property['$ref']))) {
+                $schemaPath = $basePath.'/properties/'.$escapedName;
+            } else {
+                list($property, $schemaPath) = $this->lookupSchema($property, $basePath.'/properties/'.$escapedName);
+            }
 
+            $fieldName = ltrim($baseName.'/'.$escapedName, '/');
             $propertyField
                 ->setField($property)
-                ->setName(ltrim($field->getName().'/'.self::escapeRef($propertyName), '/'))
+                ->setName($fieldName)
                 ->setSchemaPath($schemaPath);
 
             $lName = strtolower($propertyName);
             $isRequired = isset($required[$propertyName]);
 
             // Check to strip this field if it is readOnly or writeOnly.
-            if (($isRequest && $propertyField->val('readOnly')) || ($isResponse && $propertyField->val('writeOnly'))) {
+            if (($isRequest && ($property['readOnly'] ?? null)) || ($isResponse && ($property['writeOnly'] ?? null))) {
                 unset($keys[$lName]);
                 continue;
             }
@@ -1939,8 +2008,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             if (!array_key_exists($lName, $keys)) {
                 if ($field->isSparse()) {
                     // Sparse validation can leave required fields out.
-                } elseif ($propertyField->hasVal('default')) {
-                    $clean[$propertyName] = $propertyField->val('default');
+                } elseif (is_array($property) ? array_key_exists('default', $property) : isset($property['default'])) {
+                    $clean[$propertyName] = $property['default'] ?? null;
                 } elseif ($isRequired) {
                     $propertyField->addError(
                         'required',
@@ -1950,7 +2019,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             } else {
                 $value = $data[$keys[$lName]];
                 // Check for required fields with empty strings
-                $minLength = $propertyField->val('minLength', false);
+                $minLength = $property['minLength'] ?? false;
                 if ($isRequired && ($value === '') && ($minLength!=false) && $minLength > 0) {
                     $propertyField->addError(
                         'required',
@@ -1958,22 +2027,14 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                     );
                 }
 
-                if (in_array($value, [null, ''], true) && !$isRequired && !($propertyField->val('nullable') || $propertyField->hasType('null'))) {
-                    if ($propertyField->getType() !== 'string' || $value === null) {
+                if (in_array($value, [null, ''], true) && !$isRequired && !(($property['nullable'] ?? null) || in_array('null', (array)($property['type'] ?? '')))) {
+                    if (($property['type'] ?? '') !== 'string' || $value === null) {
                         continue;
                     }
                 }
 
                 // Short-circuit validation only if field has "required" error
-                $fieldErrors = $propertyField->getValidation()->getFieldErrors($propertyField->getName());
-                $hasRequiredError = false;
-                foreach ($fieldErrors as $error) {
-                    if ($error['code'] === 'required') {
-                        $hasRequiredError = true;
-                        break;
-                    }
-                }
-                if ($hasRequiredError) {
+                if ($validation->hasFieldErrorCode($fieldName, 'required')) {
                     // Field has required error, skip further validation
                     $clean[$propertyName] = Invalid::value();
                 } else {
@@ -2003,7 +2064,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
 
                 foreach ($keys as $key) {
                     $propertyField
-                        ->setName(ltrim($field->getName()."/$key", '/'));
+                        ->setName($baseName."/$key");
 
                     $valid = $this->validateField($data[$key], $propertyField);
                     if (Invalid::isValid($valid)) {
@@ -2031,7 +2092,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @return string Returns an escaped reference.
      */
     public static function escapeRef(string $field): string {
-        return str_replace(['~', '/'], ['~0', '~1'], $field);
+        static $memo = [];
+        return $memo[$field] ??= str_replace(['~', '/'], ['~0', '~1'], $field);
     }
 
     /**
@@ -2088,7 +2150,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     protected function validateEnum($value, ValidationField $field) {
         // We may have a \BackedEnum value to cast to.
-        $enumClass = $field->val('enumClassName');
+        $fieldDef = $field->getField();
+        $enumClass = $fieldDef['enumClassName'] ?? null;
         if ($enumClass && class_exists($enumClass) && $value instanceof $enumClass) {
             // We are an enum variant.
             return $value;
@@ -2124,7 +2187,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
             }
         }
 
-        $enum = $field->val('enum');
+        $enum = $fieldDef['enum'] ?? null;
         if (empty($enum)) {
             return $value;
         }
@@ -2150,6 +2213,10 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @param ValidationField $field The validation object to add errors.
      */
     private function callValidators($value, ValidationField $field) {
+        if (empty($this->validators)) {
+            return;
+        }
+
         $valid = true;
 
         // Strip array references in the name except for the last one.
