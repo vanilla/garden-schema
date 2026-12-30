@@ -10,6 +10,13 @@ namespace Garden\Schema;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 
+use function array_key_exists;
+use function gettype;
+use function in_array;
+use function is_array;
+use function is_int;
+use function is_string;
+
 /**
  * A class for defining and validating data schemas.
  */
@@ -96,6 +103,11 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     protected $refLookup;
 
+    /**
+     * @var object Identifies this schema's compiled plans. Clones share it, so a clone starts out compiled.
+     */
+    private object $planOwner;
+
     /// Methods ///
 
     /**
@@ -106,6 +118,7 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      */
     public function __construct(array $schema = [], callable $refLookup = null) {
         $this->schema = $schema;
+        $this->planOwner = new \stdClass();
 
         $this->refLookup = $refLookup ?? function (/** @scrutinizer ignore-unused */
             string $_) {
@@ -1920,10 +1933,8 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         }
 
         // Cast to Entity if entityClassName is specified.
-        if ($entityClassName && class_exists($entityClassName) && is_subclass_of($entityClassName, EntityInterface::class)) {
-            if (Invalid::isValid($value) && is_array($value)) {
-                return $entityClassName::fromValidated($value);
-            }
+        if ($entityClassName && is_array($value) && is_subclass_of($entityClassName, EntityInterface::class)) {
+            return $entityClassName::fromValidated($value);
         }
 
         return $value;
@@ -1949,6 +1960,11 @@ class Schema implements \JsonSerializable, \ArrayAccess {
      * @throws RefNotFoundException Throws an exception of a property or additional property has a `$ref` that cannot be found.
      */
     protected function validateProperties($data, ValidationField $field) {
+        $plan = is_array($data) ? $this->findPlan($data, $field) : null;
+        if ($plan !== null) {
+            return $this->validatePlannedProperties($data, $field, $plan);
+        }
+
         $properties = $field->val('properties', []);
         $additionalProperties = $field->val('additionalProperties');
         $required = array_flip($field->val('required', []));
@@ -2018,29 +2034,11 @@ class Schema implements \JsonSerializable, \ArrayAccess {
                 }
             } else {
                 $value = $data[$keys[$lName]];
-                // Check for required fields with empty strings
-                $minLength = $property['minLength'] ?? false;
-                if ($isRequired && ($value === '') && ($minLength!=false) && $minLength > 0) {
-                    $propertyField->addError(
-                        'required',
-                        ['messageCode' => '{field} is required.']
-                    );
+                if (!$isRequired && $this->isOmittedValue($value, $propertyField)) {
+                    // The key is left in place, so it counts as an extraneous property below.
+                    continue;
                 }
-
-                if (in_array($value, [null, ''], true) && !$isRequired && !(($property['nullable'] ?? null) || in_array('null', (array)($property['type'] ?? '')))) {
-                    if (($property['type'] ?? '') !== 'string' || $value === null) {
-                        continue;
-                    }
-                }
-
-                // Short-circuit validation only if field has "required" error
-                if ($validation->hasFieldErrorCode($fieldName, 'required')) {
-                    // Field has required error, skip further validation
-                    $clean[$propertyName] = Invalid::value();
-                } else {
-                    // Run full validation (including other error types)
-                    $clean[$propertyName] = $this->validateField($value, $propertyField);
-                }
+                $clean[$propertyName] = $this->validatePresentProperty($value, $propertyField, $isRequired);
             }
 
             unset($keys[$lName]);
@@ -2083,6 +2081,152 @@ class Schema implements \JsonSerializable, \ArrayAccess {
         }
 
         return $clean;
+    }
+
+    /**
+     * Find the compiled plan to validate some data with.
+     *
+     * @param array $data The data to validate.
+     * @param ValidationField $field The object being validated.
+     * @return ObjectPlan|null Returns null if the data has to be validated without a plan.
+     */
+    private function findPlan(array $data, ValidationField $field): ?ObjectPlan {
+        $node = $field->getField();
+        // Subclasses can override how any type is validated.
+        if (static::class !== self::class || !is_array($node)) {
+            return null;
+        }
+
+        // Extra properties are only dropped by a plan, not validated or reported.
+        $reportsExtra = $this->flags & (self::VALIDATE_EXTRA_PROPERTY_NOTICE | self::VALIDATE_EXTRA_PROPERTY_EXCEPTION);
+        if ($reportsExtra || !empty($node['additionalProperties'])) {
+            return null;
+        }
+
+        $plan = ObjectPlan::get($this->planOwner, $field->getSchemaPath(), $node);
+
+        return $plan === null || $plan->hasCaseVariant($data) ? null : $plan;
+    }
+
+    /**
+     * Validate an object's properties with a compiled plan.
+     *
+     * Common values are settled by {@link ObjectPlanProperty::tryClean()}. Everything else, including anything that
+     * looks invalid, goes through {@link validateField()}, which is also what reports the errors.
+     *
+     * @param array $data The data to validate.
+     * @param ValidationField $field The object being validated.
+     * @param ObjectPlan $plan The plan of the object.
+     * @return array Returns the clean properties.
+     */
+    private function validatePlannedProperties(array $data, ValidationField $field, ObjectPlan $plan): array {
+        $validation = $field->getValidation();
+        $namePrefix = $field->getName().'/';
+        $propertyField = new ValidationField($validation, [], '', '', $field->getOptions());
+        $isRequest = $field->isRequest();
+        $isResponse = $field->isResponse();
+        $isSparse = $field->isSparse();
+        $hasCallbacks = !empty($this->filters) || !empty($this->validators);
+        // Existing errors can affect how a field validates, so once there are any every property is delegated.
+        $isClean = $validation->isValid();
+        $invalid = Invalid::value();
+        $clean = [];
+
+        foreach ($plan->properties as $name => $property) {
+            if (($isRequest && $property->isReadOnly) || ($isResponse && $property->isWriteOnly)) {
+                continue;
+            }
+
+            $value = $data[$name] ?? null;
+            if ($value === null && !array_key_exists($name, $data)) {
+                if ($isSparse) {
+                    continue;
+                } elseif ($property->hasDefault) {
+                    $clean[$name] = $property->default;
+                } elseif ($property->isRequired) {
+                    $propertyField->setName($namePrefix.$property->escapedName);
+                    $propertyField->addError('required', ['messageCode' => '{field} is required.']);
+                    $isClean = false;
+                }
+                continue;
+            }
+
+            if ($isClean && !($hasCallbacks && $this->hasCallbacks($property))) {
+                $result = gettype($value) === $property->cleanType ? $value : $property->tryClean($value);
+                if ($result !== $invalid) {
+                    $clean[$name] = $result;
+                    continue;
+                }
+            }
+
+            $propertyField
+                ->setField($property->node)
+                ->setName($namePrefix.$property->escapedName)
+                ->setSchemaPath($property->path);
+            if (!$property->isRequired && $this->isOmittedValue($value, $propertyField)) {
+                continue;
+            }
+            $clean[$name] = $this->validatePresentProperty($value, $propertyField, $property->isRequired);
+            $isClean = $validation->isValid();
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Whether any custom filters or validators apply to a property.
+     *
+     * @param ObjectPlanProperty $property
+     * @return bool
+     */
+    private function hasCallbacks(ObjectPlanProperty $property): bool {
+        return isset($this->validators[$property->path])
+            || isset($this->filters[$property->path])
+            || ($property->formatFilterKey !== null && isset($this->filters[$property->formatFilterKey]));
+    }
+
+    /**
+     * Whether an optional property has an empty value that is treated as if it wasn't provided.
+     *
+     * @param mixed $value The value of the property.
+     * @param ValidationField $field The property being validated.
+     * @return bool
+     */
+    private function isOmittedValue(mixed $value, ValidationField $field): bool {
+        if (($value !== null && $value !== '') || $field->val('nullable') || $field->hasType('null')) {
+            return false;
+        }
+        return $value === null || $field->getType() !== 'string';
+    }
+
+    /**
+     * Validate a property that is present in the data.
+     *
+     * @param mixed $value The value of the property.
+     * @param ValidationField $field The property being validated.
+     * @param bool $isRequired Whether the property is required.
+     * @return mixed Returns the clean value or `Invalid`.
+     */
+    private function validatePresentProperty($value, ValidationField $field, bool $isRequired) {
+        $property = $field->getField();
+
+        // Check for required fields with empty strings
+        $minLength = $property['minLength'] ?? false;
+        if ($isRequired && ($value === '') && ($minLength!=false) && $minLength > 0) {
+            $field->addError(
+                'required',
+                ['messageCode' => '{field} is required.']
+            );
+        }
+
+        // Short-circuit validation only if field has "required" error
+        if ($field->getValidation()->hasFieldErrorCode($field->getName(), 'required')) {
+            // Field has required error, skip further validation
+            return Invalid::value();
+        }
+
+        // Run full validation (including other error types)
+        return $this->validateField($value, $field);
     }
 
     /**
