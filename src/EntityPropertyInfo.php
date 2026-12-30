@@ -36,6 +36,9 @@ final class EntityPropertyInfo {
     /** Typed as some other class, which is assigned as is. */
     public const KIND_OTHER = "other";
 
+    /** @var bool Whether the declared type only allows scalars and null, so values never need conversion. */
+    public readonly bool $isScalar;
+
     /**
      * @param string $name The property name.
      * @param bool $isPublic Whether the property is public.
@@ -56,5 +59,6 @@ final class EntityPropertyInfo {
         public readonly bool $hasEntityDefault,
         public readonly string $kind,
     ) {
+        $this->isScalar = in_array($typeName, ['string', 'int', 'float', 'bool'], true);
     }
 }
