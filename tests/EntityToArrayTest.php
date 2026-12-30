@@ -2,6 +2,7 @@
 
 namespace Garden\Schema\Tests;
 
+use Garden\Schema\Entity;
 use Garden\Schema\Tests\Fixtures\BasicEntity;
 use Garden\Schema\Tests\Fixtures\ChildEntity;
 use PHPUnit\Framework\TestCase;
@@ -84,5 +85,32 @@ class EntityToArrayTest extends TestCase {
         $this->assertSame(42, $decoded['count']);
         $this->assertSame('three', $decoded['status']);
         $this->assertSame(['id' => 'json-child'], $decoded['child']);
+    }
+
+    /**
+     * Output follows changes to the cached schema and the invalidation of it.
+     */
+    public function testOutputFollowsTheSchema(): void {
+        $child = ChildEntity::from(['id' => 'kid']);
+        $this->assertSame(['id' => 'kid'], $child->toArray());
+
+        ChildEntity::getSchema()->setField('properties/id/x-schema-only', true);
+        $this->assertSame([], $child->toArray());
+
+        Entity::invalidateSchemaCache(ChildEntity::class);
+        $this->assertSame(['id' => 'kid'], $child->toArray());
+    }
+
+    /**
+     * Output doesn't stay linked to the entity when something holds a reference to a property.
+     */
+    public function testOutputIsNotLinkedToReferences(): void {
+        $child = ChildEntity::from(['id' => 'kid']);
+        $id = &$child['id'];
+        $array = $child->toArray();
+        $id = 'changed';
+
+        $this->assertSame('kid', $array['id']);
+        $this->assertSame('changed', $child->id);
     }
 }

@@ -16,6 +16,10 @@ use ReflectionNamedType;
 use ReflectionProperty;
 use ReflectionUnionType;
 
+use function array_key_exists;
+use function is_array;
+use function is_object;
+
 /**
  * Base class for strongly-typed data objects that automatically generate schemas from properties.
  *
@@ -75,7 +79,7 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
     protected static function getStaticSchema(\BackedEnum $variant): Schema {
         $class = static::class;
 
-        return EntitySchemaCache::getOrCreate($class, $variant, function () use ($class, $variant) {
+        return EntitySchemaCache::get($class, $variant) ?? EntitySchemaCache::getOrCreate($class, $variant, function () use ($class, $variant) {
             $result = static::buildSchema($class, $variant);
             $allCanonicalProperties = array_keys($result->getSchemaArray()['properties'] ?? []);
             foreach (static::getFieldNameMap()->canonicalToAlt as $canonicalName => $altName) {
@@ -382,6 +386,11 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
             }
 
             $name = $info->name;
+
+            if ($info->isScalar && isset($clean[$name])) {
+                $entity->{$name} = $clean[$name];
+                continue;
+            }
 
             // Handle properties not provided in the input
             if (!array_key_exists($name, $clean)) {
@@ -803,31 +812,23 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
 
         $result = [];
 
-        // Get schema properties for the effective variant (or full schema if no variant)
-        // This is cached, so no reflection overhead here
-        $schemaProperties = static::getStaticSchemaProperties($effectiveVariant ?? SchemaVariant::Full);
+        // Get the properties for the effective variant (or all of them if no variant)
+        $schema = static::getStaticSchema($effectiveVariant ?? SchemaVariant::Full);
+        $plan = EntityOutputPlan::get($schema, static::getPropertyInfos());
 
         // get_object_vars returns only initialized properties, avoiding reflection
         $initializedProperties = get_object_vars($this);
 
-        foreach ($schemaProperties as $name => $propertySchema) {
-            if (!array_key_exists($name, $initializedProperties)) {
+        foreach ($plan->properties as $name => $needsConversion) {
+            $value = $initializedProperties[$name] ?? null;
+            if ($value === null && !array_key_exists($name, $initializedProperties)) {
                 continue;
             }
 
-            // Skip schema-only properties (private/protected with PropertySchema attribute)
-            // These are in the schema for documentation but can't be encoded/decoded
-            if (!empty($propertySchema['x-schema-only'])) {
-                continue;
+            if ($needsConversion && $value !== null) {
+                $value = $this->valueToArrayWithVariant($value, $plan->nestedVariants[$name] ?? $effectiveVariant);
             }
-
-            $value = $initializedProperties[$name];
-
-            // Read nested variant from cached schema metadata (set during schema generation)
-            // This avoids reflection on every toArray() call
-            $nestedVariant = $propertySchema['x-nested-serialization-variant'] ?? $effectiveVariant;
-
-            $result[$name] = $this->valueToArrayWithVariant($value, $nestedVariant);
+            $result[$name] = $value;
         }
 
         return $result;
@@ -930,6 +931,9 @@ abstract class Entity implements EntityInterface, \ArrayAccess, \JsonSerializabl
      * @return mixed
      */
     private function valueToArrayWithVariant(mixed $value, ?\BackedEnum $variant): mixed {
+        if (!is_object($value) && !is_array($value)) {
+            return $value;
+        }
         if ($value instanceof EntityInterface) {
             return $value->toArray($variant);
         }
