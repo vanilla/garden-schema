@@ -725,6 +725,16 @@ $all = EntitySchemaCache::getAll();
 
 The cache automatically detects circular references during schema building and throws a `RuntimeException` if detected.
 
+#### Compiled Schemas
+
+Object schemas are compiled the first time they validate something, and entity schemas are compiled again for `toArray()`. This happens automatically, for entities and plain schemas alike, and a schema that is changed afterwards is recompiled when it is next used.
+
+- Adding filters or validators doesn't recompile anything, and neither does cloning a schema. A property with its own callback is validated the regular, slower way. The other properties aren't affected.
+- Unconstrained scalars, string lengths, dates and backed enums are the fastest. Properties with other constraints, such as `pattern` or `minimum`, are validated the regular way.
+- Objects are not compiled if they allow `additionalProperties`, have a property that is a `$ref`, or use one of the `VALIDATE_EXTRA_PROPERTY_*` flags. Neither are subclasses of `Schema`, because they can override how values are validated.
+
+Run `php benchmarks/entities.php` to measure the effect of a change.
+
 #### Custom Variant Enums
 
 You can define your own variant enums instead of using `SchemaVariant`. This is useful when you need domain-specific variants:
